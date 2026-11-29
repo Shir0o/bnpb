@@ -266,18 +266,18 @@ class _AddFamilyPageState extends State<AddFamilyPage> {
         backgroundColor: Colors.transparent,
         toolbarHeight: 64,
         automaticallyImplyLeading: false,
-        leadingWidth: 62,
+        leadingWidth: 72,
         leading: Padding(
           padding: const EdgeInsets.only(left: 20),
           child: Center(
             child: SizedBox(
-              width: 40,
-              height: 40,
+              width: 48,
+              height: 48,
               child: Material(
                 color: colorScheme.surfaceTint,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                   onTap: () => Navigator.of(context).pop(),
                   child: Icon(
                     Icons.arrow_back_rounded,
@@ -300,12 +300,17 @@ class _AddFamilyPageState extends State<AddFamilyPage> {
                   )
                 : GestureDetector(
                     onTap: _saveAll,
-                    child: Text(
-                      'Save all',
-                      style: TextStyle(
-                        color: colorScheme.primary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        'Save all',
+                        style: TextStyle(
+                          color: colorScheme.primary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
@@ -519,6 +524,7 @@ class _AddFamilyPageState extends State<AddFamilyPage> {
       borderRadius: BorderRadius.circular(20),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        constraints: const BoxConstraints(minHeight: 48),
         decoration: BoxDecoration(
           color: isSelected ? colorScheme.greenTint : colorScheme.surface,
           borderRadius: BorderRadius.circular(20),
@@ -527,12 +533,16 @@ class _AddFamilyPageState extends State<AddFamilyPage> {
             width: 1,
           ),
         ),
-        child: Text(
-          role,
-          style: TextStyle(
-            color: isSelected ? colorScheme.primary : colorScheme.secondaryText,
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
+        child: Center(
+          widthFactor: 1.0,
+          child: Text(
+            role,
+            style: TextStyle(
+              color:
+                  isSelected ? colorScheme.primary : colorScheme.secondaryText,
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
           ),
         ),
       ),

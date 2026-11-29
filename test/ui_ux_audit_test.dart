@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+// ignore: depend_on_referenced_packages
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:bnpb/db/daos/prayer_list_dao.dart';
 import 'package:bnpb/db/db_helper.dart';
 import 'package:bnpb/main.dart';
 import 'package:bnpb/models/contact.dart';
@@ -12,8 +16,12 @@ import 'package:bnpb/models/interaction.dart';
 import 'package:bnpb/models/notification_preference.dart';
 import 'package:bnpb/models/prayer_request.dart';
 import 'package:bnpb/models/relationship.dart';
+import 'package:bnpb/screens/add_family_page.dart';
+import 'package:bnpb/screens/analytics_page.dart';
 import 'package:bnpb/screens/contact_details_page.dart';
 import 'package:bnpb/screens/home_page.dart';
+import 'package:bnpb/screens/notification_settings_page.dart';
+import 'package:bnpb/screens/recurring_routines_page.dart';
 import 'package:bnpb/screens/settings_page.dart';
 import 'package:bnpb/services/google_drive_service.dart';
 import 'package:bnpb/services/reminder_service.dart';
@@ -29,11 +37,18 @@ import 'repositories/mock_db_helper.dart';
 
 class MockGoogleDriveService extends Mock implements GoogleDriveService {}
 
+class MockPrayerListDao extends Mock implements PrayerListDao {}
+
 class MockReminderService extends Mock implements ReminderService {}
 
 class MockSecurityService extends Mock implements SecurityService {}
 
 class FakeDBHelper extends MockDBHelper {
+  final MockPrayerListDao prayerListDaoStub = MockPrayerListDao();
+
+  @override
+  PrayerListDao get prayerListDao => prayerListDaoStub;
+
   final List<Contact> contacts = [];
   final List<PrayerRequest> prayerRequests = [];
   final List<Interaction> interactions = [];
@@ -58,6 +73,10 @@ class FakeDBHelper extends MockDBHelper {
   Future<Map<PrayerRequestStatus, int>> getPrayerRequestCounts() async {
     return counts;
   }
+
+  @override
+  Future<List<String>> getPrayerCategories() async =>
+      const ['Health', 'Family'];
 
   @override
   Future<List<PrayerRequest>> getPrayerRequests({
@@ -134,11 +153,23 @@ class FakeDBHelper extends MockDBHelper {
   }
 }
 
+/// Points path_provider at a throwaway directory so backup/export surfaces
+/// can settle instead of waiting on a missing platform channel.
+class MockPathProviderPlatform extends PathProviderPlatform {
+  MockPathProviderPlatform(this.documentPath);
+
+  final String documentPath;
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async => documentPath;
+}
+
 void main() {
   late MockGoogleDriveService mockGoogleDriveService;
   late MockReminderService mockReminderService;
   late MockSecurityService mockSecurityService;
   late FakeDBHelper fakeDbHelper;
+  late Directory tempDir;
 
   setUpAll(() {
     FlutterSecureStorage.setMockInitialValues({});
@@ -148,6 +179,9 @@ void main() {
     SharedPreferences.setMockInitialValues({
       'onboarding.completed': true,
     });
+
+    tempDir = Directory.systemTemp.createTempSync('ui_ux_audit');
+    PathProviderPlatform.instance = MockPathProviderPlatform(tempDir.path);
 
     mockGoogleDriveService = MockGoogleDriveService();
     when(() => mockGoogleDriveService.isInitializing).thenReturn(false);
@@ -171,6 +205,8 @@ void main() {
         .thenAnswer((_) async => false);
 
     fakeDbHelper = FakeDBHelper();
+    when(() => fakeDbHelper.prayerListDaoStub.getAllPrayerListContactIds())
+        .thenAnswer((_) async => <String>[]);
 
     GoogleDriveService.overrideForTest(mockGoogleDriveService);
     ReminderService.overrideForTest(mockReminderService);
@@ -200,6 +236,9 @@ void main() {
   });
 
   tearDown(() {
+    if (tempDir.existsSync()) {
+      tempDir.deleteSync(recursive: true);
+    }
     ContactService().clearCache();
     AiServices().debugOverride();
     GoogleDriveService.resetTestOverride();
@@ -282,8 +321,23 @@ void main() {
     /// Fails with a descriptive reason when any RenderFlex overflow was
     /// reported since the last checkpoint, then asserts the accessibility
     /// guidelines on the currently visible screen.
-    Future<void> checkpoint(String state) async {
-      await tester.pumpAndSettle();
+    Future<void> checkpoint(String state, {bool settle = true}) async {
+      if (settle) {
+        await tester.pumpAndSettle();
+      } else {
+        // Views that hold a perpetual progress indicator (e.g. a sheet whose
+        // file-system future cannot resolve under fake async) never settle.
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      // Any exception that escaped the framework (layout, build, or paint)
+      // fails the audit at the checkpoint for the view that caused it.
+      final escaped = tester.takeException();
+      expect(
+        escaped,
+        isNull,
+        reason: 'No layout/render exceptions expected in $name / $state',
+      );
 
       final overflowErrors = errors.where(isOverflowError).toList();
       errors.clear();
@@ -317,6 +371,25 @@ void main() {
 
     Future<void> tapTab(IconData icon, String state) async {
       await tester.tap(navIcon(icon));
+      await checkpoint(state);
+    }
+
+    /// Scrolls the settings list until [label] is on screen, then taps it.
+    /// Items are visited top to bottom so the scroll only ever moves forward.
+    Future<void> tapSettingsItem(String label, String state) async {
+      final settingsScrollable = find
+          .descendant(
+            of: find.byType(SettingsPage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text(label),
+        180,
+        scrollable: settingsScrollable,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
       await checkpoint(state);
     }
 
@@ -371,6 +444,10 @@ void main() {
       );
       await checkpoint('home');
 
+      // ---------------------------------------------------------------
+      // Home tab: header actions, sheets, and the prayer surfaces.
+      // ---------------------------------------------------------------
+
       // Export options bottom sheet: the widest set of controls on Home.
       await tester.tap(find.byTooltip('Export'));
       await checkpoint('export sheet');
@@ -381,8 +458,78 @@ void main() {
       await checkpoint('home after export sheet');
       expect(find.byType(ExportOptionsSheet), findsNothing);
 
-      // Contact details + the Log Interaction bottom sheet.
+      // Backup & restore bottom sheet (empty-state "no backups" view).
+      await tester.tap(find.byTooltip('Backup and Restore'));
+      await checkpoint('backup restore sheet', settle: false);
+      expect(find.text('Restore from backup'), findsOneWidget);
+
+      await tester.tapAt(const Offset(10, 10));
+      await checkpoint('home after restore sheet');
+      expect(find.text('Restore from backup'), findsNothing);
+
+      // Prayer diary screen plus its filter tabs and log sheet.
+      await tester.tap(find.byTooltip('Prayer Diary'));
+      await checkpoint('prayer diary');
+      expect(find.text('Prayer diary'), findsOneWidget);
+
+      await tester.tap(find.text('Answered').first);
+      await checkpoint('prayer diary answered filter');
+
+      await tester.tap(find.byTooltip('Log prayer request'));
+      await checkpoint('log prayer request sheet');
+
+      await tester.tap(find.byTooltip('Close'));
+      await checkpoint('prayer diary after log sheet');
+
+      await tester.pageBack();
+      await checkpoint('home after prayer diary');
+
+      // Prayer list screen (empty state; the merged list of all contacts).
+      await tester.tap(find.byTooltip('Prayer Lists'));
+      await checkpoint('prayer lists');
+      expect(find.text('Prayer list'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Back'));
+      await checkpoint('home after prayer lists');
+
+      // ---------------------------------------------------------------
+      // Contact details: delete confirmation, relationship dialog, log sheet.
+      // ---------------------------------------------------------------
       await openContactDetails();
+
+      final deleteContact = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byIcon(Icons.delete_outline),
+      );
+      await tester.tap(deleteContact);
+      await checkpoint('delete contact dialog');
+      expect(find.text('Delete Contact'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await checkpoint('contact details after delete dialog');
+      expect(find.text('Delete Contact'), findsNothing);
+
+      final detailsScrollable = find
+          .descendant(
+            of: find.byType(ContactDetailsPage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final relationshipAdd = find.widgetWithText(TextButton, 'Add');
+      await tester.scrollUntilVisible(
+        relationshipAdd,
+        150,
+        scrollable: detailsScrollable,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(relationshipAdd.first);
+      await checkpoint('relationship dialog');
+      expect(find.text('Connected contact'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await checkpoint('contact details after relationship dialog');
+      expect(find.text('Connected contact'), findsNothing);
+
       await tester.tap(find.text('Log Interaction'));
       await checkpoint('log interaction sheet');
       expect(find.byType(LogInteractionSheet), findsOneWidget);
@@ -395,31 +542,114 @@ void main() {
       await tester.pageBack();
       await checkpoint('home after contact details');
 
-      // Primary navigation click-through.
+      // ---------------------------------------------------------------
+      // Analytics tab: period review screen and its period chips.
+      // ---------------------------------------------------------------
       await tapTab(Icons.insights_outlined, 'analytics tab');
-      await tapTab(Icons.person_add_outlined, 'add contact tab');
-      await tapTab(Icons.settings_outlined, 'settings tab');
 
-      // Open a primary dialog from Settings and exercise it.
-      final enablePasscode = find.text('Enable passcode');
-      final settingsScrollable = find
+      final analyticsScrollable = find
           .descendant(
-            of: find.byType(SettingsPage),
+            of: find.byType(AnalyticsPage),
             matching: find.byType(Scrollable),
           )
           .first;
       await tester.scrollUntilVisible(
-        enablePasscode,
-        200,
-        scrollable: settingsScrollable,
+        find.text('Period review'),
+        150,
+        scrollable: analyticsScrollable,
       );
-      await tester.tap(enablePasscode);
-      await checkpoint('set passcode dialog');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Period review'));
+      await checkpoint('review page');
+      expect(find.text('Review'), findsOneWidget);
+
+      await tester.tap(find.text('Year'));
+      await checkpoint('review page year period');
+
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+      await checkpoint('analytics after review');
+
+      // ---------------------------------------------------------------
+      // Add tab: the add-contact form and the Add Family screen.
+      // ---------------------------------------------------------------
+      await tapTab(Icons.person_add_outlined, 'add contact tab');
+
+      await tester.tap(find.text('Save'));
+      await checkpoint('add contact validation');
+
+      await tester.tap(find.byTooltip('Add family'));
+      await checkpoint('add family page');
+      expect(find.text('Add Family'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Add member'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add member'));
+      await tester.pumpAndSettle();
+      // Return to the top so the newly enabled remove buttons are not clipped
+      // by the app bar (a clipped hit area would read as a smaller target).
+      final addFamilyScrollable = find
+          .descendant(
+            of: find.byType(AddFamilyPage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.drag(addFamilyScrollable, const Offset(0, 600));
+      await tester.pumpAndSettle();
+      await checkpoint('add family member added');
+
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await checkpoint('add contact after add family');
+
+      // ---------------------------------------------------------------
+      // Settings tab: reminder defaults, notification overrides, security,
+      // data tools, routines, and the privacy policy.
+      // ---------------------------------------------------------------
+      await tapTab(Icons.settings_outlined, 'settings tab');
+
+      await tester.tap(find.text('Global reminder defaults'));
+      await checkpoint('global reminders expanded');
+
+      await tapSettingsItem(
+        'Contact & category overrides',
+        'notification settings',
+      );
+      expect(find.byType(NotificationSettingsPage), findsOneWidget);
+
+      await tester.pageBack();
+      await checkpoint('settings after notification settings');
+
+      await tapSettingsItem('Enable passcode', 'set passcode dialog');
       expect(find.text('Set Passcode'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-      await checkpoint('settings after dialog');
+      await checkpoint('settings after passcode dialog');
       expect(find.text('Set Passcode'), findsNothing);
+
+      await tapSettingsItem('Export options', 'settings export sheet');
+      expect(find.byType(ExportOptionsSheet), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Cancel export'));
+      await checkpoint('settings after export sheet');
+      expect(find.byType(ExportOptionsSheet), findsNothing);
+
+      await tapSettingsItem('Securely purge all data', 'purge data dialog');
+      expect(find.text('Purge All Data?'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await checkpoint('settings after purge dialog');
+      expect(find.text('Purge All Data?'), findsNothing);
+
+      await tapSettingsItem('Recurring logs', 'recurring routines');
+      expect(find.byType(RecurringRoutinesPage), findsOneWidget);
+
+      await tester.pageBack();
+      await checkpoint('settings after recurring routines');
+
+      await tapSettingsItem('Privacy policy', 'privacy policy');
+      expect(find.text('Privacy & usage'), findsOneWidget);
+
+      await tester.pageBack();
+      await checkpoint('settings after privacy policy');
 
       // Back to the initial tab to confirm the shell survives the round trip.
       await tapTab(Icons.home_outlined, 'back to home');

@@ -319,7 +319,7 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
         behavior: HitTestBehavior.opaque,
         onTap: () => setState(() => _filter = status),
         child: Container(
-          height: 36,
+          height: 48,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected ? colorScheme.surface : null,
@@ -358,7 +358,7 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
           'Keep a record of your prayers and celebrate how they are answered.',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodyLarge?.copyWith(
-            color: theme.colorScheme.outline,
+            color: theme.colorScheme.secondaryText,
           ),
         ),
       ],
