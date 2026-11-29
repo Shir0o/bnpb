@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.14.1](https://github.com/Shir0o/bnpb/compare/v1.14.0...v1.14.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **ui:** expand UI audit coverage and fix chip wrap and a11y issues ([#359](https://github.com/Shir0o/bnpb/issues/359)) ([72988d1](https://github.com/Shir0o/bnpb/commit/72988d10ce7d0566a5b0132db0a1b2344874e50e))
+
 ## [1.14.0](https://github.com/Shir0o/bnpb/compare/v1.13.3...v1.14.0) (2026-11-21)
 
 
