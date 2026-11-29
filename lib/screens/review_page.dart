@@ -103,11 +103,11 @@ class _ReviewPageState extends State<ReviewPage> {
             borderRadius: BorderRadius.circular(10),
             onTap: () => Navigator.of(context).pop(),
             child: Container(
-              width: 40,
-              height: 40,
+              width: 48,
+              height: 48,
               decoration: BoxDecoration(
                 color: colorScheme.surfaceTint,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
                 Icons.arrow_back_ios_new_rounded,
@@ -175,6 +175,7 @@ class _ReviewPageState extends State<ReviewPage> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(vertical: 9),
                   alignment: Alignment.center,
+                  constraints: const BoxConstraints(minHeight: 48),
                   decoration: BoxDecoration(
                     color: period == _period
                         ? colorScheme.onSurface
@@ -222,13 +223,18 @@ class _ReviewPageState extends State<ReviewPage> {
               color: colorScheme.onSurface,
             ),
           ),
-          const Spacer(),
-          Text(
-            data.periodRange,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: colorScheme.outline,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              data.periodRange,
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: colorScheme.outline,
+              ),
             ),
           ),
         ],
@@ -331,13 +337,18 @@ class _ReviewPageState extends State<ReviewPage> {
                     color: colorScheme.onSurface,
                   ),
                 ),
-                const Spacer(),
-                Text(
-                  data.moveSummary,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: colorScheme.outline,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    data.moveSummary,
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: colorScheme.outline,
+                    ),
                   ),
                 ),
               ],
@@ -350,27 +361,41 @@ class _ReviewPageState extends State<ReviewPage> {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          entry.name,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: colorScheme.onSurface,
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  entry.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: colorScheme.onSurface,
+                                  ),
+                                ),
+                              ),
+                              if (entry.note != null) ...[
+                                const SizedBox(width: 7),
+                                Flexible(
+                                  child: Text(
+                                    entry.note!.toUpperCase(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      letterSpacing: 1.0,
+                                      fontWeight: FontWeight.w800,
+                                      color: colorScheme.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                        if (entry.note != null) ...[
-                          const SizedBox(width: 7),
-                          Text(
-                            entry.note!.toUpperCase(),
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              letterSpacing: 1.0,
-                              fontWeight: FontWeight.w800,
-                              color: colorScheme.primary,
-                            ),
-                          ),
-                        ],
-                        const Spacer(),
+                        const SizedBox(width: 8),
                         Text(
                           '${entry.count}',
                           style: TextStyle(

@@ -62,12 +62,13 @@ const ColorScheme _lightColorScheme = ColorScheme.light(
   surfaceContainerHighest: Color(0xFFE6EBE7), // Card border
   outline: Color(0xFF8A988F), // Muted
   outlineVariant: Color(0xFFEEF2EF), // Hairline
-  error: Color(0xFFC25A3F),
+  error: Color(0xFFB8543A),
   errorContainer: Color(0xFFFBEEE9),
-  onErrorContainer: Color(0xFFC25A3F),
+  onErrorContainer: Color(0xFFB8543A),
   onSurfaceVariant: Color(0xFF57635C), // secondaryText
   tertiary: Color(0xFF3D4C44), // iconColor
   secondaryContainer: Color(0xFFC3CCC6), // faint
+  onSecondaryContainer: Color(0xFF0F1512),
   tertiaryContainer: Color(0xFFFDF5F2), // danger-tint2
   inverseSurface: Color(0xFFF0D9D0), // danger-border
 );
@@ -75,7 +76,7 @@ const ColorScheme _lightColorScheme = ColorScheme.light(
 const ColorScheme _darkColorScheme = ColorScheme.dark(
   primary: Color(0xFF22A36D),
   onPrimary: Color(0xFF151A17),
-  primaryContainer: Color(0xFF12301F),
+  primaryContainer: Color(0xFF0F2A1A),
   onPrimaryContainer: Color(0xFF22A36D),
   secondary: Color(0xFF9AA79F),
   onSecondary: Color(0xFF151A17),
@@ -92,6 +93,7 @@ const ColorScheme _darkColorScheme = ColorScheme.dark(
   onSurfaceVariant: Color(0xFF9AA79F), // secondaryText
   tertiary: Color(0xFFB6C2BA), // iconColor
   secondaryContainer: Color(0xFF4B564F), // faint
+  onSecondaryContainer: Color(0xFFE9EFEB),
   tertiaryContainer: Color(0xFF2A1611), // danger-tint2
   inverseSurface: Color(0xFF4A2B21), // danger-border
 );

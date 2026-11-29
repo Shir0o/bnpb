@@ -38,7 +38,7 @@ void main() {
       expect(colorScheme.primaryContainer, const Color(0xFFEAF6EF));
       expect(colorScheme.onPrimaryContainer, const Color(0xFF0D7A4F));
       expect(colorScheme.secondary, const Color(0xFF127A6B));
-      expect(colorScheme.error, const Color(0xFFC25A3F));
+      expect(colorScheme.error, const Color(0xFFB8543A));
       expect(colorScheme.errorContainer, const Color(0xFFFBEEE9));
       expect(colorScheme.surface, const Color(0xFFFFFFFF));
       expect(colorScheme.onSurface, const Color(0xFF0F1512));
@@ -57,7 +57,7 @@ void main() {
 
     expect(colorScheme.primary, const Color(0xFF22A36D));
     expect(colorScheme.onPrimary, const Color(0xFF151A17));
-    expect(colorScheme.primaryContainer, const Color(0xFF12301F));
+    expect(colorScheme.primaryContainer, const Color(0xFF0F2A1A));
     expect(colorScheme.onPrimaryContainer, const Color(0xFF22A36D));
     expect(colorScheme.secondary, const Color(0xFF9AA79F));
     expect(colorScheme.error, const Color(0xFFE07A5F));

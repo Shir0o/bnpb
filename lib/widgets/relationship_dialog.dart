@@ -108,6 +108,7 @@ class _RelationshipDialogState extends State<RelationshipDialog> {
           children: [
             DropdownButtonFormField<String>(
               initialValue: selectedContactId,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Connected contact'),
               items: dropdownContacts
                   .map(
@@ -250,6 +251,7 @@ class _RelationshipDialogState extends State<RelationshipDialog> {
       borderRadius: BorderRadius.circular(20),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+        constraints: const BoxConstraints(minHeight: 48),
         decoration: BoxDecoration(
           color: isSelected ? colorScheme.greenTint : colorScheme.surface,
           borderRadius: BorderRadius.circular(20),
@@ -258,12 +260,16 @@ class _RelationshipDialogState extends State<RelationshipDialog> {
             width: 1,
           ),
         ),
-        child: Text(
-          role,
-          style: TextStyle(
-            color: isSelected ? colorScheme.primary : colorScheme.secondaryText,
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
+        child: Center(
+          widthFactor: 1.0,
+          child: Text(
+            role,
+            style: TextStyle(
+              color:
+                  isSelected ? colorScheme.primary : colorScheme.secondaryText,
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
           ),
         ),
       ),

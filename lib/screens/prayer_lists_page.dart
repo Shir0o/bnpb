@@ -186,8 +186,8 @@ class _PrayerListPageState extends State<PrayerListPage> {
                         child: IconButton(
                           tooltip: 'Back',
                           constraints: const BoxConstraints.tightFor(
-                            width: 44,
-                            height: 44,
+                            width: 48,
+                            height: 48,
                           ),
                           icon: const Icon(Icons.chevron_left, size: 26),
                           onPressed: () => Navigator.of(context).maybePop(),
@@ -222,8 +222,8 @@ class _PrayerListPageState extends State<PrayerListPage> {
                         child: IconButton(
                           tooltip: 'Add people',
                           constraints: const BoxConstraints.tightFor(
-                            width: 44,
-                            height: 44,
+                            width: 48,
+                            height: 48,
                           ),
                           color: scheme.onPrimary,
                           icon: const Icon(Icons.add, size: 22),
@@ -234,7 +234,7 @@ class _PrayerListPageState extends State<PrayerListPage> {
                   ),
                   const SizedBox(height: 12),
                   Container(
-                    height: 44,
+                    height: 48,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     decoration: BoxDecoration(
                       color: scheme.hairline,
@@ -249,19 +249,25 @@ class _PrayerListPageState extends State<PrayerListPage> {
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: TextField(
-                            onChanged: (v) => setState(() => _query = v),
-                            style: const TextStyle(fontSize: 14),
-                            decoration: InputDecoration(
-                              hintText: 'Search people',
-                              hintStyle: TextStyle(
-                                color: scheme.secondaryText,
+                          child: SizedBox(
+                            height: 48,
+                            child: TextField(
+                              onChanged: (v) => setState(() => _query = v),
+                              style: const TextStyle(fontSize: 14),
+                              decoration: InputDecoration(
+                                hintText: 'Search people',
+                                hintStyle: TextStyle(
+                                  color: scheme.secondaryText,
+                                ),
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                filled: false,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  vertical: 16,
+                                ),
                               ),
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              filled: false,
-                              isDense: true,
                             ),
                           ),
                         ),
