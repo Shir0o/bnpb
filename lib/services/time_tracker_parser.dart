@@ -136,23 +136,88 @@ class TimeTrackerParser {
       );
     }
 
+    // Old parser dropped the names before the matched one from the title.
     final strictMatch = _matchStrongName(comment, contacts);
-    if (strictMatch == null) return null;
+    if (strictMatch != null) {
+      final remainder = comment.substring(strictMatch.$2).trim();
+      final legacySuffix = ' - $remainder';
+      if (remainder.isNotEmpty && summary.endsWith(legacySuffix)) {
+        final activityName =
+            summary.substring(0, summary.length - legacySuffix.length);
+        if (activityName.isNotEmpty) {
+          final extraction = _extractContactsAndSummary(
+            activityName: activityName,
+            comment: comment,
+            contacts: contacts,
+            markers: markers,
+          );
+          return (
+            summary: extraction.summary,
+            contactIds: extraction.contactIds
+          );
+        }
+      }
+    }
 
-    final remainder = comment.substring(strictMatch.$2).trim();
-    final legacySuffix = ' - $remainder';
-    if (remainder.isEmpty || !summary.endsWith(legacySuffix)) return null;
+    // Title is already what the parser produces; only participants may be
+    // missing.
+    final dash = _matchDashSeparator(comment);
+    final fullSuffix = ' - $comment';
+    final dashSuffix = (dash != null && dash.$1.isEmpty && dash.$2.isNotEmpty)
+        ? ' - ${dash.$2}'
+        : null;
+    for (final suffix in [fullSuffix, dashSuffix]) {
+      if (suffix == null ||
+          summary.length <= suffix.length ||
+          !summary.endsWith(suffix)) {
+        continue;
+      }
+      final extraction = _extractContactsAndSummary(
+        activityName: summary.substring(0, summary.length - suffix.length),
+        comment: comment,
+        contacts: contacts,
+        markers: markers,
+      );
+      if (extraction.contactIds.isNotEmpty) {
+        return (summary: summary, contactIds: extraction.contactIds);
+      }
+    }
+    return null;
+  }
 
-    final activityName =
-        summary.substring(0, summary.length - legacySuffix.length);
-    if (activityName.isEmpty) return null;
-
-    return (
-      summary: '$activityName - $comment',
-      contactIds: {
-        strictMatch.$1.id,
-        ..._resolveNames(comment, contacts),
-      }.toList(),
+  /// Re-parses a staged [candidate] from its raw comment. Additive only:
+  /// contacts and edits the user already made are kept.
+  static CandidateInteraction reparseCandidate(
+    CandidateInteraction candidate, {
+    required List<Contact> contacts,
+    required List<String> markers,
+  }) {
+    if (candidate.rawComment.trim().isEmpty || contacts.isEmpty) {
+      return candidate;
+    }
+    final extraction = _extractContactsAndSummary(
+      activityName: candidate.activityName,
+      comment: candidate.rawComment,
+      contacts: contacts,
+      markers: markers,
+    );
+    final repaired = repairLegacyImport(
+      summary: candidate.summary,
+      notes: candidate.rawComment,
+      contacts: contacts,
+      markers: markers,
+    );
+    final ids = <String>{
+      ...candidate.matchedContactIds,
+      ...extraction.contactIds,
+      ...?repaired?.contactIds,
+    }.toList();
+    return candidate.copyWith(
+      summary: repaired?.summary ?? candidate.summary,
+      matchedContactIds: ids,
+      selected: candidate.matchedContactIds.isEmpty && ids.isNotEmpty
+          ? true
+          : candidate.selected,
     );
   }
 
@@ -196,7 +261,26 @@ class TimeTrackerParser {
       return _ExtractionResult(summary: summary, contactIds: matchedIds);
     }
 
-    // 2. No marker present: strict whole-comment scan. Only a strong name
+    // 2. Dash separator (`-`, `--`, `–`, `—`): names after the dash are linked
+    // like a marker, plus any strongly named contact before it.
+    final dash = _matchDashSeparator(comment);
+    if (dash != null && dash.$2.isNotEmpty) {
+      final afterIds = _resolveNames(dash.$2, contacts);
+      if (afterIds.isNotEmpty) {
+        final ids = <String>{...afterIds};
+        if (dash.$1.isNotEmpty && _matchStrongName(dash.$1, contacts) != null) {
+          ids.addAll(_resolveNames(dash.$1, contacts));
+        }
+        return _ExtractionResult(
+          summary: dash.$1.isEmpty
+              ? '$activityName - ${dash.$2}'
+              : '$activityName - $comment',
+          contactIds: ids.toList(),
+        );
+      }
+    }
+
+    // 3. No marker present: strict whole-comment scan. Only a strong name
     // signature (full name, first+last, or nickname) counts — a bare first
     // name is treated as ambiguous to avoid false auto-associations. Once one
     // strong match confirms the comment names people, the rest of the names
@@ -212,10 +296,31 @@ class TimeTrackerParser {
       );
     }
 
-    // 3. Fallback: general activity with comment.
+    // 4. Fallback: general activity with comment.
     return _ExtractionResult(
       summary: '$activityName - $comment',
       contactIds: [],
+    );
+  }
+
+  static final RegExp _dashSeparator =
+      RegExp(r'(?:^|\s+)-+\s*|[\u2013\u2014]+');
+
+  /// Unicode-safe whole-phrase match (so accented names like `José` work).
+  static RegExp _wordBoundaryPattern(String phrase) => RegExp(
+        r'(?<![\p{L}\p{N}_])' + RegExp.escape(phrase) + r'(?![\p{L}\p{N}_])',
+        caseSensitive: false,
+        unicode: true,
+      );
+
+  /// Splits [comment] at its first dash separator into `(before, after)`.
+  /// Intra-word hyphens (`chit-chat`) don't count. `null` when absent.
+  static (String, String)? _matchDashSeparator(String comment) {
+    final match = _dashSeparator.firstMatch(comment);
+    if (match == null) return null;
+    return (
+      comment.substring(0, match.start).trim(),
+      comment.substring(match.end).trim(),
     );
   }
 
@@ -233,11 +338,14 @@ class TimeTrackerParser {
       // A marker ending in a word character needs a trailing boundary so it
       // doesn't match inside a longer word (e.g. "with" must not match
       // "within"). Non-word markers (e.g. "w/") already self-delimit.
+      final isDash = m == '-' || m == '\u2013' || m == '\u2014';
       final needsBoundary = RegExp(r'[A-Za-z0-9]$').hasMatch(m);
-      final pattern = RegExp(
-        RegExp.escape(m) + (needsBoundary ? r'(?=\s|$)' : ''),
-        caseSensitive: false,
-      );
+      final pattern = isDash
+          ? _dashSeparator
+          : RegExp(
+              RegExp.escape(m) + (needsBoundary ? r'(?=\s|$)' : ''),
+              caseSensitive: false,
+            );
 
       final match = pattern.firstMatch(comment);
       if (match == null) continue;
@@ -273,11 +381,7 @@ class TimeTrackerParser {
       for (final name in namesToCheck) {
         if (name.isEmpty) continue;
 
-        final regex = RegExp(
-          r'\b' + RegExp.escape(name) + r'\b',
-          caseSensitive: false,
-        );
-        final match = regex.firstMatch(comment);
+        final match = _wordBoundaryPattern(name).firstMatch(comment);
         if (match == null) continue;
 
         // Prefer the longest name signature (full over first, etc.).
@@ -295,37 +399,50 @@ class TimeTrackerParser {
     final matchedIds = <String>{};
     if (namesPart.trim().isEmpty || contacts.isEmpty) return [];
 
-    // Split on common list delimiters: comma, semicolon, &, +, 'and', 'y'
+    // Multi-word signatures, longest first so "Noe Garcia" beats "Noe".
+    final phrases = <(Contact, String)>[];
+    for (final contact in contacts) {
+      for (final name in [
+        contact.fullName.trim(),
+        contact.firstName.trim(),
+        contact.nickname?.trim() ?? '',
+      ]) {
+        if (name.isNotEmpty) phrases.add((contact, name));
+      }
+    }
+    phrases.removeWhere(
+      (p) => !p.$2.contains(RegExp(r'[\s\-]')) && p.$2 != p.$1.fullName.trim(),
+    );
+    phrases.sort((a, b) => b.$2.length.compareTo(a.$2.length));
+
+    // Split on list delimiters: , ; & + / – — spaced hyphen, 'and', 'y'
     final rawTokens = namesPart
-        .split(RegExp(r'[,;&+]|\b(?:and|y)\b', caseSensitive: false))
+        .split(
+          RegExp(r'[,;&+/\u2013\u2014]|\s+-\s+|\b(?:and|y)\b',
+              caseSensitive: false),
+        )
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
         .toList();
 
     for (final token in rawTokens) {
-      // 1. Try matching full name first, then drop it from the token so the
-      // remaining words (e.g. "sammy fernando" in "noe sammy fernando") are
-      // still matched below.
+      // 1. Remove every multi-word/full-name match so the words around it
+      // are still matched below.
       var remaining = token;
-      for (final contact in contacts) {
-        final fullName = contact.fullName.trim();
-        if (fullName.isNotEmpty) {
-          final regex = RegExp(
-            r'\b' + RegExp.escape(fullName) + r'\b',
-            caseSensitive: false,
-          );
-          if (regex.hasMatch(token)) {
-            matchedIds.add(contact.id);
-            remaining = token.replaceFirst(regex, ' ');
-            break;
-          }
+      for (final (contact, phrase) in phrases) {
+        final regex = _wordBoundaryPattern(phrase);
+        if (regex.hasMatch(remaining)) {
+          matchedIds.add(contact.id);
+          remaining = remaining.replaceFirst(regex, ' ');
         }
       }
 
-      // 2. Try matching first names or nicknames word by word in token
-      final words = remaining.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+      // 2. Match first names or nicknames word by word.
+      final words =
+          remaining.split(RegExp(r'[\s\-]+')).where((w) => w.isNotEmpty);
       for (final word in words) {
-        final cleanWord = word.replaceAll(RegExp(r'[^\w]'), '');
+        final cleanWord =
+            word.replaceAll(RegExp(r'[^\p{L}\p{N}_]', unicode: true), '');
         if (cleanWord.isEmpty) continue;
 
         for (final contact in contacts) {
