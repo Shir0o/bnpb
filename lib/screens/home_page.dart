@@ -223,6 +223,7 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _checkTimeTrackerUpdates() async {
+    await _timeTrackerSyncService.refreshStagedCandidates(contacts: _contacts);
     if (_timeTrackerSyncService.hasStagedCandidates) {
       _showTimeTrackerStagingSheet();
       return;
@@ -243,12 +244,12 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  void _showTimeTrackerStagingSheet() {
+  Future<void> _showTimeTrackerStagingSheet() async {
+    await _timeTrackerSyncService.refreshStagedCandidates(contacts: _contacts);
     if (!mounted || _timeTrackerSyncService.stagingQueue.isEmpty) return;
 
-    final targetContext = context;
     showModalBottomSheet(
-      context: targetContext,
+      context: context,
       isScrollControlled: true,
       builder: (ctx) => TimeTrackerStagingSheet(
         candidates: _timeTrackerSyncService.stagingQueue,

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:bnpb/models/candidate_interaction.dart';
 import 'package:bnpb/models/contact.dart';
 import 'package:bnpb/services/time_tracker_parser.dart';
 
@@ -298,6 +299,73 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
       });
     });
 
+    group('dash separators', () {
+      final people = [
+        Contact(id: 'a', firstName: 'Alice', lastName: 'Smith'),
+        Contact(id: 'b', firstName: 'Bob', lastName: 'Jones'),
+        Contact(id: 'j', firstName: 'Jose'),
+        Contact(id: 'z', firstName: 'José'),
+        Contact(id: 'jl', firstName: 'Jean-Luc'),
+        Contact(id: 'n', firstName: 'Noe'),
+        Contact(id: 'ng', firstName: 'Noe', lastName: 'Garcia'),
+      ];
+
+      List<String> ids(String comment) {
+        final csv = 'activity name,time started,time ended,comment,categories,'
+            'record tags,duration,duration minutes\n'
+            '"Meal",2025-09-21 14:00:00,2025-09-21 14:30:00,"$comment",'
+            '"E","Contact",0:30:0,30\n';
+        return TimeTrackerParser.parseCsv(csv, contacts: people)
+            .first
+            .matchedContactIds;
+      }
+
+      test('links both people after a short dash', () {
+        for (final c in [
+          'Boba - Alice Bob',
+          '- Alice Bob',
+          'Boba - Alice-Bob',
+          'Boba - Alice - Bob',
+        ]) {
+          expect(ids(c), containsAll(['a', 'b']), reason: c);
+        }
+      });
+
+      test('links both people after en and em dashes', () {
+        for (final c in [
+          'Boba – Alice Bob',
+          'Boba–Alice Bob',
+          'Boba — Alice Bob',
+          '— Alice Bob',
+          'w/ Alice—Bob',
+        ]) {
+          expect(ids(c), containsAll(['a', 'b']), reason: c);
+        }
+      });
+
+      test('keeps every full name in a token', () {
+        expect(ids('w/ Alice Smith Bob Jones'), unorderedEquals(['a', 'b']));
+      });
+
+      test('prefers the longer full name and still finds the rest', () {
+        expect(ids('w/ Noe Garcia Alice'), unorderedEquals(['ng', 'a']));
+      });
+
+      test('handles accents and hyphenated first names', () {
+        expect(ids('w/ José Alice'), containsAll(['z', 'a']));
+        expect(ids('w/ Jean-Luc Bob'), containsAll(['jl', 'b']));
+      });
+
+      test('links a strongly named person before the dash too', () {
+        expect(ids('Alice Smith - Bob'), unorderedEquals(['a', 'b']));
+      });
+
+      test('does not match inside hyphenated or unrelated words', () {
+        expect(ids('General chit-chat'), isEmpty);
+        expect(ids('Boba - general notes'), isEmpty);
+      });
+    });
+
     group('repairLegacyImport', () {
       final crew = [
         Contact(id: 'c_noe', firstName: 'Noe'),
@@ -378,15 +446,64 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
           ),
           isNull,
         );
-        expect(
-          TimeTrackerParser.repairLegacyImport(
-            summary: 'Hangout - sammy noe',
-            notes: 'sammy noe',
-            contacts: crew,
-            markers: markers,
-          ),
-          isNull,
+        // Full title already in place: only participants can be backfilled.
+        final full = TimeTrackerParser.repairLegacyImport(
+          summary: 'Hangout - sammy noe',
+          notes: 'sammy noe',
+          contacts: crew,
+          markers: markers,
         );
+        expect(full!.summary, 'Hangout - sammy noe');
+        expect(full.contactIds, unorderedEquals(['c_sammy', 'c_noe']));
+      });
+
+      test('relinks people after a dash on an already-full title', () {
+        final repaired = TimeTrackerParser.repairLegacyImport(
+          summary: 'Dinner - Boba – noe sammy',
+          notes: 'Boba – noe sammy',
+          contacts: crew,
+          markers: markers,
+        );
+        expect(repaired!.contactIds, unorderedEquals(['c_noe', 'c_sammy']));
+      });
+
+      test('reparseCandidate adds missed people and keeps manual picks', () {
+        final stale = CandidateInteraction(
+          fingerprint: 'fp',
+          occurredAt: DateTime(2025, 9, 21),
+          durationMinutes: 30,
+          activityName: 'Hangout',
+          summary: 'Hangout - Boba — noe sammy',
+          matchedContactIds: ['c_noe', 'manual'],
+          rawComment: 'Boba — noe sammy',
+        );
+        final fixed = TimeTrackerParser.reparseCandidate(
+          stale,
+          contacts: crew,
+          markers: markers,
+        );
+        expect(
+          fixed.matchedContactIds,
+          unorderedEquals(['c_noe', 'manual', 'c_sammy']),
+        );
+        expect(fixed.summary, stale.summary);
+
+        final unassigned = CandidateInteraction(
+          fingerprint: 'fp2',
+          occurredAt: DateTime(2025, 9, 21),
+          durationMinutes: 30,
+          activityName: 'Hangout',
+          summary: 'Hangout - Boba - noe sammy',
+          matchedContactIds: [],
+          rawComment: 'Boba - noe sammy',
+        );
+        final auto = TimeTrackerParser.reparseCandidate(
+          unassigned,
+          contacts: crew,
+          markers: markers,
+        );
+        expect(auto.matchedContactIds, unorderedEquals(['c_noe', 'c_sammy']));
+        expect(auto.selected, isTrue);
       });
     });
   });

@@ -19,7 +19,7 @@ class TimeTrackerSyncService extends ChangeNotifier {
   static const String _prefKeyStagedCandidates = 'stt_staged_candidates';
   static const String _prefKeyDriveFolder = 'stt_drive_folder_name';
   static const String _prefKeyNameMarkers = 'stt_name_markers';
-  static const String _prefKeyTitleBackfillDone = 'stt_title_backfill_v1';
+  static const String _prefKeyTitleBackfillDone = 'stt_title_backfill_v2';
   static const String defaultDriveFolderName = 'Time track';
 
   /// Names of the automatic CSV export: Tempo's, then Simple Time Tracker's.
@@ -37,7 +37,41 @@ class TimeTrackerSyncService extends ChangeNotifier {
   /// Creates a [TimeTrackerSyncService].
   TimeTrackerSyncService({GoogleDriveService? driveService})
       : _driveService = driveService ?? GoogleDriveService() {
-    _loadStagedCandidates();
+    _loadFuture = _loadStagedCandidates();
+  }
+
+  late final Future<void> _loadFuture;
+
+  /// Completes once the persisted staging queue has been loaded.
+  Future<void> ensureLoaded() => _loadFuture;
+
+  /// Re-parses every staged candidate from its raw comment so names the
+  /// parser used to miss get linked. Additive only. Returns how many changed.
+  Future<int> refreshStagedCandidates({required List<Contact> contacts}) async {
+    await _loadFuture;
+    if (contacts.isEmpty || _stagingQueue.isEmpty) return 0;
+
+    final markers = await getNameMarkers();
+    var changed = 0;
+    for (var i = 0; i < _stagingQueue.length; i++) {
+      final item = _stagingQueue[i];
+      final updated = TimeTrackerParser.reparseCandidate(
+        item,
+        contacts: contacts,
+        markers: markers,
+      );
+      if (updated.summary != item.summary ||
+          updated.selected != item.selected ||
+          updated.matchedContactIds.length != item.matchedContactIds.length) {
+        _stagingQueue[i] = updated;
+        changed++;
+      }
+    }
+    if (changed > 0) {
+      await _saveStagedCandidates();
+      notifyListeners();
+    }
+    return changed;
   }
 
   /// The list of candidate interactions currently staged for review.

@@ -872,10 +872,15 @@ class _SettingsPageState extends State<SettingsPage>
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () {
+            onPressed: () async {
               final entered = controller.text.trim();
               if (entered.isNotEmpty) {
-                _timeTrackerService.setNameMarkers(entered);
+                await _timeTrackerService.setNameMarkers(entered);
+                if (_timeTrackerService.hasStagedCandidates) {
+                  await _timeTrackerService.refreshStagedCandidates(
+                    contacts: await ContactService().getContacts(),
+                  );
+                }
                 setState(() {
                   _sttMarkers = entered;
                 });
@@ -945,6 +950,7 @@ class _SettingsPageState extends State<SettingsPage>
   Future<void> _openTimeTrackerQueue() async {
     final contacts = await ContactService().getContacts();
 
+    await _timeTrackerService.refreshStagedCandidates(contacts: contacts);
     if (!mounted) return;
     if (_timeTrackerService.stagingQueue.isEmpty) {
       final overlay = Overlay.of(context);

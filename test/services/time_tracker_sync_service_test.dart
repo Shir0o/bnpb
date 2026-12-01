@@ -389,5 +389,65 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
         );
       });
     });
+
+    group('v2 backfill and queue refresh', () {
+      final crew = [
+        Contact(id: 'c_noe', firstName: 'Noe'),
+        Contact(id: 'c_sammy', firstName: 'Sammy', lastName: 'Ortiz'),
+      ];
+
+      Interaction dashImport(int id, List<String> participants) => Interaction(
+            id: id,
+            occurredAt: DateTime(2025, 9, 23),
+            summary: 'Dinner - Boba – noe sammy',
+            medium: 'In Person',
+            notes: 'Boba – noe sammy',
+            participantIds: participants,
+          );
+
+      test('reruns after v1, repairs missing people, runs once', () async {
+        SharedPreferences.setMockInitialValues({'stt_title_backfill_v1': true});
+        final saved = <Interaction>[];
+        Future<int> run() => syncService.backfillImportedTitles(
+              contacts: crew,
+              loadInteractions: () async => [
+                dashImport(1, const ['c_noe']),
+                dashImport(2, const ['c_noe', 'c_sammy']),
+              ],
+              saveInteraction: (i) async => saved.add(i),
+            );
+        expect(await run(), 1);
+        expect(saved.single.id, 1);
+        expect(
+            saved.single.participantIds, unorderedEquals(['c_noe', 'c_sammy']));
+        expect(await run(), 0);
+      });
+
+      test('refreshStagedCandidates fills in missed people and persists',
+          () async {
+        syncService.setStagingQueue([
+          CandidateInteraction(
+            fingerprint: 'fp',
+            occurredAt: DateTime(2025, 9, 23),
+            durationMinutes: 30,
+            activityName: 'Dinner',
+            summary: 'My custom title',
+            matchedContactIds: ['c_noe', 'manual'],
+            rawComment: 'Boba – noe sammy',
+          ),
+        ]);
+        expect(await syncService.refreshStagedCandidates(contacts: crew), 1);
+        final item = syncService.stagingQueue.single;
+        expect(item.summary, 'My custom title');
+        expect(item.matchedContactIds,
+            unorderedEquals(['c_noe', 'manual', 'c_sammy']));
+
+        final reloaded = TimeTrackerSyncService(driveService: mockDriveService);
+        await reloaded.ensureLoaded();
+        expect(reloaded.stagingQueue.single.matchedContactIds,
+            contains('c_sammy'));
+        expect(await syncService.refreshStagedCandidates(contacts: crew), 0);
+      });
+    });
   });
 }
