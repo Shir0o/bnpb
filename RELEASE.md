@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.14.2](https://github.com/Shir0o/bnpb/compare/v1.14.1...v1.14.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **sync:** link all names after dashes, rerun backfill, refresh queue ([#363](https://github.com/Shir0o/bnpb/issues/363)) ([f347833](https://github.com/Shir0o/bnpb/commit/f3478338be44305b93c6be79a925670a3c1679ee))
+
 ## [1.14.1](https://github.com/Shir0o/bnpb/compare/v1.14.0...v1.14.1) (2026-11-29)
 
 
