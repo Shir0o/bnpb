@@ -6,6 +6,7 @@ import 'package:bnpb/models/notification_preference.dart';
 import 'package:bnpb/models/interaction.dart';
 import 'package:bnpb/models/prayer_request.dart';
 import 'package:bnpb/models/relationship.dart';
+import 'package:bnpb/models/candidate_interaction.dart';
 import 'package:bnpb/models/prayer_list.dart';
 import 'package:bnpb/models/stage_move.dart';
 
@@ -223,6 +224,11 @@ class MockDBHelper implements DBHelper {
 
   @override
   Future<List<PrayerList>> getPrayerLists() async => [];
+  @override
+  Future<List<CandidateInteraction>> getTimeTrackerCandidatesModifiedSince(
+          DateTime? since) async =>
+      [];
+
   @override
   Future<List<PrayerList>> getPrayerListsModifiedSince(DateTime? since) =>
       throw UnimplementedError();

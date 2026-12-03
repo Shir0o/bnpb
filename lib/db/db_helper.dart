@@ -21,6 +21,7 @@ import '../models/contact.dart';
 import '../models/interaction.dart';
 import '../models/notification_preference.dart';
 import '../models/prayer_request.dart';
+import '../models/candidate_interaction.dart';
 import '../models/prayer_list.dart';
 import '../models/relationship.dart';
 import '../models/stage_move.dart';
@@ -1018,6 +1019,11 @@ class DBHelper {
       relationshipDao.getAllRelationships();
   Future<List<Relationship>> getRelationshipsModifiedSince(DateTime? since) =>
       relationshipDao.getRelationshipsModifiedSince(since);
+
+  Future<List<CandidateInteraction>> getTimeTrackerCandidatesModifiedSince(
+    DateTime? since,
+  ) =>
+      candidateInteractionDao.getModifiedSince(since);
 
   Future<List<PrayerList>> getPrayerLists() => prayerListDao.getPrayerLists();
   Future<List<PrayerList>> getPrayerListsModifiedSince(DateTime? since) =>
