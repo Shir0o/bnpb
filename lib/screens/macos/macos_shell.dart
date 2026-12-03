@@ -9,6 +9,7 @@ import '../../models/prayer_request.dart';
 import '../../services/follow_up_recommendation_service.dart';
 import '../../services/sync_service.dart';
 import '../../services/cisa_tracker_sync_service.dart';
+import '../../services/mcp/local_mcp_coordinator.dart';
 import '../../widgets/contact_avatar.dart';
 import '../../widgets/crisp_switch.dart';
 import '../../widgets/crisp_toast.dart';
@@ -53,6 +54,9 @@ class _MacOSShellState extends State<MacOSShell> {
     // The shell only mounts once SecurityGate unlocks; push on open and
     // whenever the app becomes active again (throttled in the service).
     _pushToCisaTracker();
+    // Start the local MCP server only when the user enabled it (macOS only,
+    // enforced inside the coordinator).
+    unawaited(LocalMcpCoordinator.instance.startIfEnabled());
     // MainPage isn't mounted on macOS, so the shell drives live Drive sync.
     _lifecycleListener = AppLifecycleListener(
       onResume: _pushToCisaTracker,
@@ -77,6 +81,8 @@ class _MacOSShellState extends State<MacOSShell> {
 
   @override
   void dispose() {
+    // App shutdown: the local MCP server must not outlive the unlocked app.
+    unawaited(LocalMcpCoordinator.instance.stop());
     _lifecycleListener.dispose();
     _syncSubscription?.cancel();
     _pageController.dispose();

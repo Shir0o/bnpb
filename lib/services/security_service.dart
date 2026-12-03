@@ -149,6 +149,11 @@ class SecurityService {
     return _secureStorage.read(key: _geminiApiKeyV2Key);
   }
 
+  // Per-install bearer token for the local MCP queue server. Kept in secure
+  // storage, never SharedPreferences; the Settings view may display it
+  // because the user must paste it into their MCP client config.
+  static const _mcpBearerTokenKey = 'mcp_bearer_token';
+
   static const _anthropicApiKeyKey = 'anthropic_api_key';
 
   /// Whether an Anthropic (Claude) API key is stored.
@@ -169,6 +174,19 @@ class SecurityService {
   /// Retrieves the stored Anthropic API key, or `null` if none is set.
   Future<String?> getAnthropicApiKey() async {
     return _secureStorage.read(key: _anthropicApiKeyKey);
+  }
+
+  /// Returns the per-install MCP bearer token, generating and persisting one
+  /// in secure storage on first use. The value is never logged.
+  Future<String> getOrCreateMcpToken() async {
+    final existing = await _secureStorage.read(key: _mcpBearerTokenKey);
+    if (existing != null && existing.isNotEmpty) return existing;
+
+    final random = Random.secure();
+    final bytes = List<int>.generate(32, (_) => random.nextInt(256));
+    final token = base64Url.encode(bytes).replaceAll('=', '');
+    await _secureStorage.write(key: _mcpBearerTokenKey, value: token);
+    return token;
   }
 
   /// Indicates whether a passcode has been configured.
@@ -278,6 +296,7 @@ class SecurityService {
     await _secureStorage.delete(key: _passwordHashKey);
     await _secureStorage.delete(key: _passwordSaltKey);
     await _secureStorage.delete(key: _biometricToggleKey);
+    await _secureStorage.delete(key: _mcpBearerTokenKey);
     await _secureStorage.delete(key: _legacyGeminiApiKeyKey);
     await _secureStorage.delete(key: _geminiApiKeyV2Key);
 

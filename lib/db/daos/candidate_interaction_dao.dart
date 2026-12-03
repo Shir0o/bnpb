@@ -7,6 +7,18 @@ import '../../models/candidate_interaction.dart';
 import '../base_dao.dart';
 import '../updated_since.dart';
 
+/// A validation failure raised by [CandidateInteractionDao.stageResolution].
+/// The message is safe to surface to an MCP client: it never carries contact
+/// data, only fingerprints/ids the caller supplied.
+class StageResolutionException implements Exception {
+  StageResolutionException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Persists the Time Tracker staging queue in the encrypted database.
 ///
 /// Identity is the CSV record [CandidateInteraction.fingerprint]: rows are
@@ -68,6 +80,140 @@ class CandidateInteractionDao extends BaseDao {
       orderBy: 'occurredAt DESC',
     );
     return rows.map(_fromRow).toList();
+  }
+
+  /// A page of the review queue (pending and drafted), newest first. Migrated
+  /// tombstones (imported/dismissed) carry no occurredAt and are excluded.
+  /// Stable secondary sort on fingerprint so page boundaries are deterministic.
+  Future<List<CandidateInteraction>> getQueuePage({
+    required int offset,
+    required int limit,
+  }) async {
+    final db = await database;
+    final placeholders = List.filled(_queueStatuses.length, '?').join(',');
+    final rows = await db.query(
+      _table,
+      where: 'status IN ($placeholders) AND occurredAt IS NOT NULL',
+      whereArgs: _queueStatuses,
+      orderBy: 'occurredAt DESC, fingerprint ASC',
+      limit: limit,
+      offset: offset,
+    );
+    return rows.map(_fromRow).toList();
+  }
+
+  /// The candidate with [fingerprint], whatever its status, or null. Decided
+  /// tombstone rows are included so callers can refuse to re-stage them.
+  Future<CandidateInteraction?> getCandidateByFingerprint(
+    String fingerprint,
+  ) async {
+    final db = await database;
+    final rows = await db.query(
+      _table,
+      where: 'fingerprint = ?',
+      whereArgs: [fingerprint],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : _fromRow(rows.first);
+  }
+
+  /// Row counts per status, tombstones included.
+  Future<Map<CandidateStatus, int>> getQueueCounts() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT status, COUNT(*) AS n FROM $_table GROUP BY status',
+    );
+    final counts = {
+      for (final status in CandidateStatus.values) status: 0,
+    };
+    for (final row in rows) {
+      final status = candidateStatusFromName(row['status'] as String?);
+      counts[status] = (counts[status] ?? 0) + (row['n'] as int? ?? 0);
+    }
+    return counts;
+  }
+
+  /// Stages a draft resolution for [fingerprint]: sets status to `drafted`,
+  /// selects the row, and stamps `statusChangedAt`/`updatedAt`. Never creates
+  /// an [Interaction]; the existing staging-sheet import flow does that after
+  /// sync. Refuses unknown fingerprints, already-decided rows, unknown or
+  /// empty contact ids, and rows without content (tombstones).
+  Future<CandidateInteraction> stageResolution({
+    required String fingerprint,
+    required List<String> contactIds,
+    String? summary,
+    String? medium,
+  }) async {
+    if (contactIds.isEmpty) {
+      throw StageResolutionException('At least one contact id is required.');
+    }
+    final uniqueContactIds = contactIds.toSet().toList();
+    final db = await database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        _table,
+        where: 'fingerprint = ?',
+        whereArgs: [fingerprint],
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        throw StageResolutionException('Unknown candidate fingerprint.');
+      }
+      final existing = _fromRow(rows.single);
+      if (existing.occurredAt == null ||
+          existing.status == CandidateStatus.imported ||
+          existing.status == CandidateStatus.dismissed) {
+        throw StageResolutionException(
+          'Candidate already imported or dismissed.',
+        );
+      }
+
+      final placeholders = List.filled(uniqueContactIds.length, '?').join(',');
+      final knownContacts = await txn.query(
+        'contacts',
+        columns: const ['id'],
+        where: 'id IN ($placeholders) AND deletedAt IS NULL',
+        whereArgs: uniqueContactIds,
+      );
+      final knownIds = knownContacts.map((row) => row['id'] as String).toSet();
+      final missing = uniqueContactIds.where((id) => !knownIds.contains(id));
+      if (missing.isNotEmpty) {
+        throw StageResolutionException(
+          'Unknown contact id(s): ${missing.join(', ')}',
+        );
+      }
+
+      final now = DateTime.now().toUtc().toIso8601String();
+      final statusPlaceholders =
+          List.filled(_queueStatuses.length, '?').join(',');
+      final changed = await txn.update(
+        _table,
+        {
+          'status': CandidateStatus.drafted.name,
+          'selected': 1,
+          'statusChangedAt': now,
+          'updatedAt': now,
+          'matchedContactIds': jsonEncode(uniqueContactIds),
+          if (summary != null) 'summary': summary,
+          if (medium != null) 'medium': medium,
+        },
+        where: 'fingerprint = ? AND status IN ($statusPlaceholders)',
+        whereArgs: [fingerprint, ..._queueStatuses],
+      );
+      if (changed != 1) {
+        throw StageResolutionException(
+          'Candidate already imported or dismissed.',
+        );
+      }
+
+      final updated = await txn.query(
+        _table,
+        where: 'fingerprint = ?',
+        whereArgs: [fingerprint],
+        limit: 1,
+      );
+      return _fromRow(updated.single);
+    });
   }
 
   /// Updates the content and status of the row matching [candidate]'s

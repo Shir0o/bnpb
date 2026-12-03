@@ -14,6 +14,7 @@ import '../../main.dart'
         themeModeNotifier,
         updateFontSize,
         updateThemeMode;
+import '../../models/candidate_interaction.dart';
 import '../../models/contact.dart';
 import '../../models/notification_preference.dart';
 import '../../repositories/notification_preferences_repository.dart';
@@ -31,13 +32,24 @@ import '../../services/security_service.dart';
 import '../../services/sync_service.dart';
 import '../../services/cisa_tracker_sync_service.dart';
 import '../../services/developer_unlock.dart';
+import '../../services/mcp/local_mcp_coordinator.dart';
+import '../../widgets/macos_mcp_settings_pane.dart';
 import '../../widgets/crisp_switch.dart';
 import '../../widgets/crisp_toast.dart';
 import '../../widgets/export_options_sheet.dart';
 import '../../widgets/macos_modal.dart';
 import '../import_duplicate_review_page.dart';
 
-enum _SettingsTab { appearance, reminders, sync, security, ai, privacy, data }
+enum _SettingsTab {
+  appearance,
+  reminders,
+  sync,
+  security,
+  ai,
+  mcp,
+  privacy,
+  data
+}
 
 extension on _SettingsTab {
   String get label {
@@ -54,6 +66,8 @@ extension on _SettingsTab {
         return 'AI';
       case _SettingsTab.privacy:
         return 'Privacy';
+      case _SettingsTab.mcp:
+        return 'Local MCP';
       case _SettingsTab.data:
         return 'Data';
     }
@@ -71,6 +85,8 @@ extension on _SettingsTab {
         return Icons.lock_outline;
       case _SettingsTab.ai:
         return Icons.auto_awesome_outlined;
+      case _SettingsTab.mcp:
+        return Icons.lan_outlined;
       case _SettingsTab.privacy:
         return Icons.privacy_tip_outlined;
       case _SettingsTab.data:
@@ -133,6 +149,14 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
   bool _aiEnabled = false;
   bool _hasGeminiKey = false;
   bool _aiBusy = false;
+
+  // Local MCP
+  bool _mcpEnabled = false;
+  String? _mcpServerUrl;
+  String? _mcpToken;
+  int _mcpPendingCount = 0;
+  int _mcpDraftedCount = 0;
+  final _mcpCoordinator = LocalMcpCoordinator.instance;
 
   // Data
   bool _isPurging = false;
@@ -197,6 +221,24 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
     final cisaLastError = await _cisaTrackerService.getLastPushError();
     final devUnlocked = await _developerUnlock.isUnlocked();
 
+    // Local MCP reads are non-critical: a failed read must not blank the
+    // settings page (widget/UI-audit tests run with fakes).
+    var mcpEnabled = false;
+    String? mcpServerUrl;
+    String? mcpToken;
+    var mcpPendingCount = 0;
+    var mcpDraftedCount = 0;
+    try {
+      mcpEnabled = await _mcpCoordinator.isEnabled();
+      mcpServerUrl = _mcpCoordinator.serverUrl;
+      mcpToken = await _securityService.getOrCreateMcpToken();
+      final counts = await DBHelper().candidateInteractionDao.getQueueCounts();
+      mcpPendingCount = counts[CandidateStatus.pending] ?? 0;
+      mcpDraftedCount = counts[CandidateStatus.drafted] ?? 0;
+    } catch (_) {
+      // Leave MCP panel values at their defaults.
+    }
+
     if (!mounted) return;
     setState(() {
       _syncPath = syncPath;
@@ -213,6 +255,11 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
       _cisaLastSuccess = cisaLastSuccess;
       _cisaLastError = cisaLastError;
       _devUnlocked = devUnlocked;
+      _mcpEnabled = mcpEnabled;
+      _mcpServerUrl = mcpServerUrl;
+      _mcpToken = mcpToken;
+      _mcpPendingCount = mcpPendingCount;
+      _mcpDraftedCount = mcpDraftedCount;
       _isLoading = false;
     });
   }
@@ -340,6 +387,8 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
         return _buildSecurityTab(colorScheme);
       case _SettingsTab.ai:
         return _buildAiTab(colorScheme);
+      case _SettingsTab.mcp:
+        return _buildMcpTab(colorScheme);
       case _SettingsTab.privacy:
         return _buildPrivacyTab(colorScheme);
       case _SettingsTab.data:
@@ -900,6 +949,39 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
       result.isEmpty ? 'Gemini API key cleared' : 'Gemini API key saved',
     );
     await _loadAll();
+  }
+
+  // ---------- Local MCP ----------
+
+  Widget _buildMcpTab(ColorScheme colorScheme) {
+    return McpSettingsPane(
+      enabled: _mcpEnabled,
+      onToggle: _toggleMcp,
+      pendingCount: _mcpPendingCount,
+      draftedCount: _mcpDraftedCount,
+      serverUrl: _mcpServerUrl,
+      token: _mcpToken,
+    );
+  }
+
+  Future<void> _toggleMcp(bool enabled) async {
+    final running = await _mcpCoordinator.setEnabled(enabled);
+    if (!mounted) return;
+    setState(() {
+      _mcpEnabled = running;
+      _mcpServerUrl = _mcpCoordinator.serverUrl;
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(running
+              ? 'Local MCP server running.'
+              : enabled
+                  ? 'Local MCP server could not start.'
+                  : 'Local MCP server stopped.'),
+        ),
+      );
+    }
   }
 
   // ---------- Privacy ----------
