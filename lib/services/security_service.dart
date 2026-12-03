@@ -14,6 +14,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import '../constants/storage.dart';
 import '../db/db_helper.dart';
+import 'ai_removal_cleanup.dart';
 
 /// Coordinates secure storage, biometric authentication, and data purging.
 class SecurityService {
@@ -327,16 +328,18 @@ class SecurityService {
       removedAnything = true;
     }
 
-    // 5. Remove any downloaded AI model files. These don't contain user
-    // data but they're large and re-downloading them after a purge is the
-    // user's explicit intent.
+    // 5. Remove every remaining in-app AI artifact (model files, semantic
+    // vector index, provider credentials, ai.* preferences). These don't
+    // contain user data but they're large or sensitive and re-downloading
+    // after a purge is the user's explicit intent.
     final supportDir = await getApplicationSupportDirectory();
     final aiDir = Directory(p.join(supportDir.path, 'ai_models'));
-    if (await aiDir.exists()) {
-      await aiDir.delete(recursive: true);
+    final vectorsDb = File(p.join(supportDir.path, 'semantic_vectors.db'));
+    final hadAiRemnants = await aiDir.exists() || await vectorsDb.exists();
+    await AiRemovalCleanupService().purge();
+    if (hadAiRemnants) {
       removedAnything = true;
     }
-    await _secureStorage.delete(key: 'ai.huggingface_token');
 
     return removedAnything;
   }
