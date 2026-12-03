@@ -94,6 +94,14 @@ void main() {
     expect(coordinator.isRunning, false);
   });
 
+  test('a failed enable turns the persisted setting back off', () async {
+    coordinator
+      ..platformIsMacOS = true
+      ..tokenProviderOverride = () async => null;
+    expect(await coordinator.setEnabled(true), false);
+    expect(await coordinator.isEnabled(), isFalse);
+  });
+
   test('startIfEnabled is idempotent while running', () async {
     coordinator.platformIsMacOS = true;
     final prefs = await SharedPreferences.getInstance();

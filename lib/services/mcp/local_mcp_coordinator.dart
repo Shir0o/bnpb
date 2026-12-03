@@ -106,7 +106,13 @@ class LocalMcpCoordinator {
   Future<bool> setEnabled(bool enabled) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_prefKeyEnabled, enabled);
-    if (enabled) return startIfEnabled();
+    if (enabled) {
+      final running = await startIfEnabled();
+      if (!running) {
+        await prefs.setBool(_prefKeyEnabled, false);
+      }
+      return running;
+    }
     await stop();
     return false;
   }

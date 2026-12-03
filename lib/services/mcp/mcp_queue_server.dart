@@ -12,8 +12,8 @@ import 'mcp_queue_tools.dart';
 /// JSON-RPC response; notifications (no id) get `202 Accepted` with no body.
 ///
 /// Security posture:
-/// - binds only to 127.0.0.1 on an ephemeral port
-/// - requires a per-install bearer token (`Authorization: Bearer <token>`)
+/// - binds only to 127.0.0.1 (preferred port 27891, ephemeral fallback)
+/// - requires a per-install bearer token (`Authorization: Bearer ...`)
 /// - rejects requests whose `Host` is not `127.0.0.1`/`localhost`/`[::1]` on
 ///   the server's own port, and rejects any request carrying an `Origin`
 ///   header (browsers)
