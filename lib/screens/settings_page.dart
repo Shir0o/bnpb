@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:intl/intl.dart';
@@ -32,7 +30,6 @@ import '../services/cisa_tracker_sync_service.dart';
 import '../widgets/time_tracker_staging_sheet.dart';
 import '../widgets/export_options_sheet.dart';
 import '../widgets/skeleton_loader.dart';
-import 'ai_settings_page.dart';
 import 'notification_settings_page.dart';
 import 'privacy_policy_page.dart';
 import 'recurring_routines_page.dart';
@@ -362,22 +359,9 @@ class _SettingsPageState extends State<SettingsPage>
               ],
             ),
             const SizedBox(height: 16),
-            _buildSectionHeader('AI & About'),
+            _buildSectionHeader('About'),
             _buildCardGroup(
               children: [
-                if (_aiSupportedPlatform) ...[
-                  ListTile(
-                    leading: const Icon(Icons.auto_awesome_outlined),
-                    title: const Text('AI features'),
-                    subtitle: const Text(
-                      'On-device suggestions, off by default',
-                    ),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const AiSettingsPage()),
-                    ),
-                  ),
-                  const Divider(height: 1, indent: 16, endIndent: 16),
-                ],
                 ListTile(
                   leading: const Icon(Icons.privacy_tip_outlined),
                   title: const Text('Privacy policy'),
@@ -402,12 +386,6 @@ class _SettingsPageState extends State<SettingsPage>
       ),
     );
   }
-
-  // flutter_gemma 0.12.6 only ships a viable runtime on Android and iOS.
-  // The desktop/web backends either fail at load time or are too rough to
-  // expose, so hide the entry rather than letting users hit a runtime error.
-  bool get _aiSupportedPlatform =>
-      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   Widget _buildSectionHeader(String title) {
     return Padding(

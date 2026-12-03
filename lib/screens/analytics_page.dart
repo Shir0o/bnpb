@@ -8,10 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../main.dart' show CrispColorScheme;
 import '../repositories/analytics_repository.dart';
 import '../repositories/relationship_insights_repository.dart';
-import '../services/ai/ai_services.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/hide_on_scroll_scaffold.dart';
-import 'ask_page.dart';
 import 'review_page.dart';
 
 /// Predefined ranges supported by the analytics dashboard.
@@ -222,10 +220,6 @@ class _AnalyticsPageState extends State<AnalyticsPage>
         children: [
           _buildHeadlineCard(summary),
           const SizedBox(height: 16),
-          if (AiServices().embedding.isReady) ...[
-            _buildAskCard(),
-            const SizedBox(height: 16),
-          ],
           _buildReviewCard(),
           const SizedBox(height: 16),
           ..._buildInsightCards(),
@@ -355,74 +349,6 @@ class _AnalyticsPageState extends State<AnalyticsPage>
         return '${details['completed']} of ${details['totalDue']} past '
             'follow-ups had a later interaction.';
     }
-  }
-
-  Widget _buildAskCard() {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colorScheme.surfaceContainerHighest),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () {
-          Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => const AskPage()));
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.search_outlined,
-                  color: colorScheme.primary,
-                  size: 19,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Ask about your contacts',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Semantic search, fully on-device',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: colorScheme.outline,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.arrow_forward_ios_rounded,
-                size: 16,
-                color: colorScheme.faint,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   Widget _buildHeadlineCard(AnalyticsSummary summary) {

@@ -19,8 +19,6 @@ import '../../models/contact.dart';
 import '../../models/notification_preference.dart';
 import '../../repositories/notification_preferences_repository.dart';
 import '../../content/privacy_policy.dart';
-import '../../services/ai/ai_feature_gate.dart';
-import '../../services/ai/ai_services.dart';
 import '../../services/backup_service.dart';
 import '../../services/contact_service.dart';
 import '../../services/google_drive_service.dart';
@@ -45,7 +43,6 @@ enum _SettingsTab {
   reminders,
   sync,
   security,
-  ai,
   mcp,
   privacy,
   data
@@ -62,8 +59,6 @@ extension on _SettingsTab {
         return 'Sync & backup';
       case _SettingsTab.security:
         return 'Security';
-      case _SettingsTab.ai:
-        return 'AI';
       case _SettingsTab.privacy:
         return 'Privacy';
       case _SettingsTab.mcp:
@@ -83,8 +78,6 @@ extension on _SettingsTab {
         return Icons.cloud_sync_outlined;
       case _SettingsTab.security:
         return Icons.lock_outline;
-      case _SettingsTab.ai:
-        return Icons.auto_awesome_outlined;
       case _SettingsTab.mcp:
         return Icons.lan_outlined;
       case _SettingsTab.privacy:
@@ -146,9 +139,6 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
   bool _biometricAvailable = false;
 
   // AI
-  bool _aiEnabled = false;
-  bool _hasGeminiKey = false;
-  bool _aiBusy = false;
 
   // Local MCP
   bool _mcpEnabled = false;
@@ -213,9 +203,6 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
     final biometricEnabled =
         await _securityService.isBiometricEnabled() && biometricAvailable;
 
-    final aiEnabled = await AiServices().gate.isEnabled();
-    final hasGeminiKey = await _securityService.hasGeminiApiKey();
-
     final cisaHasToken = await _cisaTrackerService.hasToken();
     final cisaLastSuccess = await _cisaTrackerService.getLastPushSuccess();
     final cisaLastError = await _cisaTrackerService.getLastPushError();
@@ -249,8 +236,6 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
       _hasPasscode = hasPasscode;
       _biometricAvailable = biometricAvailable;
       _biometricEnabled = biometricEnabled;
-      _aiEnabled = aiEnabled;
-      _hasGeminiKey = hasGeminiKey;
       _cisaHasToken = cisaHasToken;
       _cisaLastSuccess = cisaLastSuccess;
       _cisaLastError = cisaLastError;
@@ -385,8 +370,6 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
         return _buildSyncTab(colorScheme);
       case _SettingsTab.security:
         return _buildSecurityTab(colorScheme);
-      case _SettingsTab.ai:
-        return _buildAiTab(colorScheme);
       case _SettingsTab.mcp:
         return _buildMcpTab(colorScheme);
       case _SettingsTab.privacy:
@@ -806,151 +789,6 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
     await _loadAll();
   }
 
-  // ---------- AI ----------
-
-  Widget _buildAiTab(ColorScheme colorScheme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _tabTitle(colorScheme, 'AI'),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Text(
-            'Opt-in AI suggestions and semantic search. The on-device model '
-            'used on mobile isn\'t available on macOS, so this uses your own '
-            'Google Gemini API key instead.',
-            style: TextStyle(fontSize: 13.5, color: colorScheme.outline),
-          ),
-        ),
-        _card(
-          colorScheme,
-          rows: [
-            _row(
-              colorScheme,
-              icon: Icons.auto_awesome_outlined,
-              title: 'AI features',
-              subtitle: _aiEnabled
-                  ? (_hasGeminiKey
-                      ? 'On — using Google Gemini (cloud)'
-                      : 'On — add an API key below')
-                  : 'Off',
-              trailing: CrispSwitch(
-                value: _aiEnabled,
-                onChanged: _aiBusy ? null : _setAiEnabled,
-              ),
-            ),
-            if (_aiEnabled) ...[
-              _cardDivider(colorScheme),
-              _row(
-                colorScheme,
-                icon: Icons.vpn_key_outlined,
-                title: 'Gemini API key',
-                subtitle: _hasGeminiKey ? 'Configured' : 'Not set',
-                onTap: _aiBusy ? null : _promptForGeminiApiKey,
-                trailing: Icon(Icons.chevron_right, color: colorScheme.outline),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 20),
-        Text(
-          'Ask (semantic search) uses an on-device embedder that downloads the '
-          'first time it\'s needed, separate from the toggle above.',
-          style: TextStyle(fontSize: 12.5, color: colorScheme.outline),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _setAiEnabled(bool value) async {
-    setState(() => _aiBusy = true);
-    try {
-      await AiServices().gate.setEnabled(value);
-      if (value) {
-        await AiServices().gate.setBackend(AiBackend.cloud);
-        await AiServices().refreshBackend();
-        if (!await _securityService.hasGeminiApiKey()) {
-          if (mounted) await _promptForGeminiApiKey();
-        }
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _aiBusy = false);
-        await _loadAll();
-      }
-    }
-  }
-
-  Future<void> _promptForGeminiApiKey() async {
-    final existing = await _securityService.getGeminiApiKey();
-    final controller = TextEditingController(text: existing ?? '');
-    if (!mounted) {
-      controller.dispose();
-      return;
-    }
-    String? result;
-    try {
-      result = await showMacModal<String>(
-        context,
-        width: 420,
-        builder: (context) => Padding(
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Google Gemini API key',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Stored securely on this device and sent only to Google\'s API.',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: Theme.of(context).colorScheme.secondaryText,
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: controller,
-                autofocus: true,
-                decoration: const InputDecoration(hintText: 'AIza…'),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, ''),
-                    child: const Text('Clear'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: () =>
-                        Navigator.pop(context, controller.text.trim()),
-                    child: const Text('Save'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      );
-    } finally {
-      controller.dispose();
-    }
-    if (result == null) return;
-    await _securityService.setGeminiApiKey(result.isEmpty ? null : result);
-    await AiServices().refreshBackend();
-    if (!mounted) return;
-    CrispToast.show(
-      context,
-      result.isEmpty ? 'Gemini API key cleared' : 'Gemini API key saved',
-    );
-    await _loadAll();
-  }
-
   // ---------- Local MCP ----------
 
   Widget _buildMcpTab(ColorScheme colorScheme) {
@@ -1298,11 +1136,10 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
         );
         if (confirmed != true) return;
 
-        final aiEnabled = await AiServices().gate.isEnabled();
         final count = await _showLoading(
           () => ImportService().importJsonExport(
             file,
-            onDuplicatesFound: aiEnabled ? _reviewDuplicates : null,
+            onDuplicatesFound: _reviewDuplicates,
           ),
           'Importing contacts…',
         );

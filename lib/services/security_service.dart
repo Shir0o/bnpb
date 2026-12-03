@@ -9,7 +9,6 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import '../constants/storage.dart';
@@ -40,26 +39,12 @@ class SecurityService {
   static const _passwordHashKey = 'lock_password_hash';
   static const _passwordSaltKey = 'lock_password_salt';
   static const _biometricToggleKey = 'lock_biometric_enabled';
-  // Opt-in cloud AI (Gemini). New namespace, not the legacy key, so the
-  // one-shot legacy purge below can never race with a freshly-set V2 key.
-  static const _geminiApiKeyV2Key = 'gemini_api_key_v2';
-  // Legacy keys retained only to purge data left over from the removed
-  // Gemini integration.
-  static const _legacyGeminiApiKeyKey = 'gemini_api_key';
-  static const _legacyAiCachePrefsKeys = [
-    'ai_recommendations_cache',
-    'ai_recommendations_fingerprint',
-    'ai_recommendations_timestamp',
-  ];
-  static const _legacyGeminiPurgedFlagKey = 'legacy_gemini_purged';
 
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
   final LocalAuthentication _localAuth = LocalAuthentication();
 
   /// Lazily generates and returns the SQLCipher key used to encrypt the database.
   Future<String> obtainDatabaseKey() async {
-    // Fire-and-forget: don't block DB init on legacy cleanup.
-    unawaited(_purgeLegacyGeminiData());
     try {
       final existing = await _secureStorage.read(key: _dbKeyStorageKey);
       if (existing != null && existing.isNotEmpty) {
@@ -107,75 +92,10 @@ class SecurityService {
     await file.writeAsString(key);
   }
 
-  Future<void> _purgeLegacyGeminiData() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(_legacyGeminiPurgedFlagKey) ?? false) return;
-
-      try {
-        await _secureStorage.delete(key: _legacyGeminiApiKeyKey);
-      } catch (e) {
-        debugPrint('Legacy Gemini key purge failed: $e');
-        return; // Don't set the flag if secure-storage delete failed.
-      }
-      await Future.wait(
-        _legacyAiCachePrefsKeys.map((key) => prefs.remove(key)),
-      );
-      await prefs.setBool(_legacyGeminiPurgedFlagKey, true);
-    } catch (e) {
-      debugPrint('Legacy Gemini data purge failed: $e');
-    }
-  }
-
-  /// Whether a Gemini API key is stored for the opt-in cloud AI path.
-  Future<bool> hasGeminiApiKey() async {
-    final key = await _secureStorage.read(key: _geminiApiKeyV2Key);
-    return key != null && key.isNotEmpty;
-  }
-
-  /// Stores the user-supplied Gemini API key. Pass `null` or empty to
-  /// clear it. The key is held in platform secure storage
-  /// (Keychain/Keystore) and only ever leaves the device in the
-  /// Authorization header of requests to generativelanguage.googleapis.com.
-  Future<void> setGeminiApiKey(String? key) async {
-    if (key == null || key.isEmpty) {
-      await _secureStorage.delete(key: _geminiApiKeyV2Key);
-      return;
-    }
-    await _secureStorage.write(key: _geminiApiKeyV2Key, value: key);
-  }
-
-  /// Retrieves the stored Gemini API key, or `null` if none is set.
-  Future<String?> getGeminiApiKey() async {
-    return _secureStorage.read(key: _geminiApiKeyV2Key);
-  }
-
   // Per-install bearer token for the local MCP queue server. Kept in secure
   // storage, never SharedPreferences; the Settings view may display it
   // because the user must paste it into their MCP client config.
   static const _mcpBearerTokenKey = 'mcp_bearer_token';
-
-  static const _anthropicApiKeyKey = 'anthropic_api_key';
-
-  /// Whether an Anthropic (Claude) API key is stored.
-  Future<bool> hasAnthropicApiKey() async {
-    final key = await _secureStorage.read(key: _anthropicApiKeyKey);
-    return key != null && key.isNotEmpty;
-  }
-
-  /// Stores or clears the user-supplied Anthropic API key.
-  Future<void> setAnthropicApiKey(String? key) async {
-    if (key == null || key.isEmpty) {
-      await _secureStorage.delete(key: _anthropicApiKeyKey);
-      return;
-    }
-    await _secureStorage.write(key: _anthropicApiKeyKey, value: key);
-  }
-
-  /// Retrieves the stored Anthropic API key, or `null` if none is set.
-  Future<String?> getAnthropicApiKey() async {
-    return _secureStorage.read(key: _anthropicApiKeyKey);
-  }
 
   /// Returns the per-install MCP bearer token, generating and persisting one
   /// in secure storage on first use. The value is never logged.
@@ -298,8 +218,6 @@ class SecurityService {
     await _secureStorage.delete(key: _passwordSaltKey);
     await _secureStorage.delete(key: _biometricToggleKey);
     await _secureStorage.delete(key: _mcpBearerTokenKey);
-    await _secureStorage.delete(key: _legacyGeminiApiKeyKey);
-    await _secureStorage.delete(key: _geminiApiKeyV2Key);
 
     // 3. Securely wipe and remove database files.
     if (await dbFile.exists()) {

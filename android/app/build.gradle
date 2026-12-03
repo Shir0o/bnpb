@@ -39,26 +39,12 @@ android {
 
     defaultConfig {
         applicationId = "com.bnpb.app"
-        // Pinned to 24 because flutter_gemma's native MediaPipe LLM Inference
-        // runtime requires minSdk 24. Drops Android 5/6 support.
+        // Pinned to 24 from the previously bundled on-device LLM runtime;
+        // kept so existing installs don't see a device-support change.
         minSdk = 24
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-    }
-
-    // flutter_gemma ships MediaPipe vision + image-generator native libs that
-    // this app never uses (~38 MB). Drop them from every variant — they're
-    // dead weight in both debug and release. Embedding, text-chunker, and
-    // vector-store libs stay; they're needed by planned NL-search (#174).
-    packaging {
-        jniLibs {
-            excludes += [
-                'lib/*/libmediapipe_tasks_vision_jni.so',
-                'lib/*/libmediapipe_tasks_vision_image_generator_jni.so',
-                'lib/*/libimagegenerator_gpu.so',
-            ]
-        }
     }
 
     buildTypes {
@@ -80,9 +66,8 @@ android {
             }
 
             // `ndk.abiFilters` does NOT reach AAR-bundled JNI libs in current
-            // AGP (flutter_gemma's AAR ships x86_64 builds for every MediaPipe
-            // library, ~60 MB). Explicit `packaging` excludes are the only
-            // reliable lever. Also scoped to release so debug emulators work.
+            // AGP. Explicit `packaging` excludes are the only reliable lever.
+            // Scoped to release so debug emulators keep x86_64 for dev.
             packaging {
                 jniLibs {
                     excludes += [

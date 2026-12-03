@@ -27,7 +27,6 @@ import 'package:bnpb/services/google_drive_service.dart';
 import 'package:bnpb/services/reminder_service.dart';
 import 'package:bnpb/services/security_service.dart';
 import 'package:bnpb/services/contact_service.dart';
-import 'package:bnpb/services/ai/ai_services.dart';
 import 'package:bnpb/widgets/export_options_sheet.dart';
 import 'package:bnpb/widgets/log_interaction_sheet.dart';
 import 'package:bnpb/widgets/people_card.dart';
@@ -240,7 +239,6 @@ void main() {
       tempDir.deleteSync(recursive: true);
     }
     ContactService().clearCache();
-    AiServices().debugOverride();
     GoogleDriveService.resetTestOverride();
     ReminderService.resetTestOverride();
     SecurityService.resetTestOverride();
