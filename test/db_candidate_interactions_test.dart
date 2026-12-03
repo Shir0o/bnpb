@@ -395,5 +395,75 @@ void main() {
       expect(queue, hasLength(1100));
       expect(queue.map((c) => c.fingerprint), isNot(contains('fp-1100')));
     });
+
+    test('a content edit cannot resurrect an imported decision', () async {
+      await dao.insertParsedCandidates([candidate('fp-1')]);
+      final local = (await dao.loadQueue()).single;
+      await dao.setStatusByFingerprints(
+        ['fp-1'],
+        CandidateStatus.imported,
+        createdInteractionSyncIdByFingerprint: {'fp-1': 'interaction-1'},
+      );
+      final decided = (await dao.getModifiedSince(null)).single;
+
+      await dao.mergeRemoteRows([
+        CandidateInteraction(
+          fingerprint: 'fp-1',
+          occurredAt: local.occurredAt,
+          durationMinutes: local.durationMinutes,
+          activityName: local.activityName,
+          summary: 'Edited on the other device',
+          matchedContactIds: local.matchedContactIds,
+          rawComment: local.rawComment,
+          syncId: local.syncId,
+          status: CandidateStatus.pending,
+          updatedAt: decided.updatedAt!.add(const Duration(hours: 1)),
+        ),
+      ]);
+
+      expect(
+        await dao.getFingerprintsByStatus(CandidateStatus.imported),
+        {'fp-1'},
+      );
+      expect(await dao.loadQueue(), isEmpty);
+      final rows = await db.query(
+        'candidate_interactions',
+        where: 'fingerprint = ?',
+        whereArgs: ['fp-1'],
+      );
+      expect(rows.single['createdInteractionSyncId'], 'interaction-1');
+      expect(rows.single['summary'], 'Edited on the other device');
+    });
+
+    test('a newer explicit reopen can return a dismissed candidate', () async {
+      await dao.insertParsedCandidates([candidate('fp-1')]);
+      await dao.setStatusByFingerprints(
+        ['fp-1'],
+        CandidateStatus.dismissed,
+      );
+      final decided = (await dao.getModifiedSince(null)).single;
+      final reopenedAt = decided.statusChangedAt!.add(const Duration(hours: 1));
+
+      await dao.mergeRemoteRows([
+        CandidateInteraction(
+          fingerprint: 'fp-1',
+          occurredAt: decided.occurredAt,
+          durationMinutes: decided.durationMinutes,
+          activityName: decided.activityName,
+          summary: decided.summary,
+          matchedContactIds: decided.matchedContactIds,
+          rawComment: decided.rawComment,
+          syncId: decided.syncId,
+          status: CandidateStatus.pending,
+          updatedAt: reopenedAt,
+          statusChangedAt: reopenedAt,
+        ),
+      ]);
+
+      final queue = await dao.loadQueue();
+      expect(queue.single.fingerprint, 'fp-1');
+      expect(queue.single.status, CandidateStatus.pending);
+      expect(queue.single.statusChangedAt, reopenedAt);
+    });
   });
 }

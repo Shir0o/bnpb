@@ -115,6 +115,7 @@ class CandidateInteractionDao extends BaseDao {
           _table,
           {
             'status': status.name,
+            'statusChangedAt': now,
             'updatedAt': now,
             if (createdInteractionSyncIdByFingerprint != null)
               'createdInteractionSyncId':
@@ -176,7 +177,11 @@ class CandidateInteractionDao extends BaseDao {
     await db.transaction((txn) async {
       await txn.update(
         _table,
-        {'status': CandidateStatus.pending.name, 'updatedAt': now},
+        {
+          'status': CandidateStatus.pending.name,
+          'statusChangedAt': now,
+          'updatedAt': now,
+        },
         where: "status = ? AND occurredAt IS NOT NULL",
         whereArgs: [CandidateStatus.dismissed.name],
       );
@@ -356,6 +361,44 @@ class CandidateInteractionDao extends BaseDao {
           if (taken.isNotEmpty) syncId = local['syncId'] as String?;
         }
 
+        final localStatus = candidateStatusFromName(local['status'] as String?);
+        final localDecision = localStatus == CandidateStatus.imported ||
+            localStatus == CandidateStatus.dismissed;
+        final remoteDecision = candidate.status == CandidateStatus.imported ||
+            candidate.status == CandidateStatus.dismissed;
+        final localStatusChangedAt = local['statusChangedAt'] == null
+            ? null
+            : DateTime.parse(local['statusChangedAt'] as String);
+        final remoteStatusChangedAt = candidate.statusChangedAt;
+        final explicitReopen = !remoteDecision &&
+            remoteStatusChangedAt != null &&
+            (localStatusChangedAt == null ||
+                remoteStatusChangedAt.isAfter(localStatusChangedAt));
+
+        if (localDecision && !remoteDecision && !explicitReopen) {
+          // A content edit on another device must not resurrect a decided
+          // candidate and invite a duplicate import. Keep the decision and
+          // its timestamp, but accept the newer content.
+          await txn.update(
+            _table,
+            {
+              'syncId': syncId,
+              ..._contentRow(
+                candidate,
+                updatedAt: remoteUpdatedAt.toUtc().toIso8601String(),
+              ),
+              'status': localStatus.name,
+              'statusChangedAt':
+                  localStatusChangedAt?.toUtc().toIso8601String(),
+              'createdInteractionSyncId': local['createdInteractionSyncId'],
+              'deletedAt': candidate.deletedAt?.toIso8601String(),
+            },
+            where: 'fingerprint = ?',
+            whereArgs: [candidate.fingerprint],
+          );
+          continue;
+        }
+
         await txn.update(
           _table,
           {
@@ -405,6 +448,7 @@ class CandidateInteractionDao extends BaseDao {
       'selected': candidate.selected ? 1 : 0,
       'possibleDuplicateOf': candidate.possibleDuplicateOf,
       'duplicateReason': candidate.duplicateReason,
+      'statusChangedAt': candidate.statusChangedAt?.toUtc().toIso8601String(),
       'updatedAt': updatedAt,
     };
   }
@@ -428,6 +472,7 @@ class CandidateInteractionDao extends BaseDao {
       'selected': 0,
       'status': status.name,
       'createdInteractionSyncId': createdInteractionSyncId,
+      'statusChangedAt': updatedAt,
       'updatedAt': updatedAt,
     };
   }
@@ -459,6 +504,9 @@ class CandidateInteractionDao extends BaseDao {
           ? null
           : DateTime.parse(row['deletedAt'] as String),
       createdInteractionSyncId: row['createdInteractionSyncId'] as String?,
+      statusChangedAt: row['statusChangedAt'] == null
+          ? null
+          : DateTime.parse(row['statusChangedAt'] as String),
     );
   }
 }

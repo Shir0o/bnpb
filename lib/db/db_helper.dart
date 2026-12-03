@@ -280,6 +280,7 @@ class DBHelper {
         possibleDuplicateOf TEXT,
         duplicateReason TEXT,
         createdInteractionSyncId TEXT,
+        statusChangedAt TEXT,
         updatedAt TEXT NOT NULL DEFAULT '1970-01-01T00:00:00.000Z',
         deletedAt TEXT
       )

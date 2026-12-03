@@ -31,6 +31,7 @@ class CandidateInteraction {
     this.updatedAt,
     this.deletedAt,
     this.createdInteractionSyncId,
+    this.statusChangedAt,
   }) : selected = selected ??
             (rawComment.trim().isNotEmpty && matchedContactIds.isNotEmpty);
 
@@ -86,6 +87,11 @@ class CandidateInteraction {
   /// SyncId of the [Interaction] created when this candidate was imported.
   String? createdInteractionSyncId;
 
+  /// When the review status last changed. Null for a never-decided pending
+  /// row; an explicit reopen of a dismissed row stamps a newer value so the
+  /// reopen can beat the old decision during sync.
+  DateTime? statusChangedAt;
+
   /// Creates a copy of this [CandidateInteraction].
   CandidateInteraction copyWith({
     String? summary,
@@ -112,6 +118,7 @@ class CandidateInteraction {
       updatedAt: updatedAt,
       deletedAt: deletedAt,
       createdInteractionSyncId: createdInteractionSyncId,
+      statusChangedAt: statusChangedAt,
     );
   }
 
@@ -146,6 +153,7 @@ class CandidateInteraction {
       'updatedAt': updatedAt?.toIso8601String(),
       'deletedAt': deletedAt?.toIso8601String(),
       'createdInteractionSyncId': createdInteractionSyncId,
+      'statusChangedAt': statusChangedAt?.toIso8601String(),
     };
   }
 
@@ -181,6 +189,9 @@ class CandidateInteraction {
           ? null
           : DateTime.parse(json['deletedAt'] as String),
       createdInteractionSyncId: json['createdInteractionSyncId'] as String?,
+      statusChangedAt: json['statusChangedAt'] == null
+          ? null
+          : DateTime.parse(json['statusChangedAt'] as String),
     );
   }
 }
