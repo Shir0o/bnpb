@@ -14,6 +14,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../models/contact.dart';
 import '../models/prayer_list.dart';
+import '../models/prayer_request.dart';
 import 'sync_coordinator.dart';
 import '../db/db_helper.dart';
 
@@ -265,19 +266,34 @@ class ExportService {
           flatRelationships.add(relationship.toMap(includeId: false));
         }
       }
+    }
 
-      for (final prayer in contact.prayerRequests) {
-        if (seenPrayerSyncIds.add(prayer.syncId)) {
-          final map = prayer.toMap();
-          // Resolve interactionSyncId if linked
-          if (prayer.interactionId != null) {
-            final syncId = globalInteractionMap[prayer.interactionId!];
-            if (syncId != null) {
-              map['interactionSyncId'] = syncId;
-            }
+    // A general prayer has no contact participants, so it cannot appear in
+    // contact.prayerRequests. Read the flat prayer table too; the contact
+    // lists stay as a fallback for callers without a database.
+    final allPrayers = <PrayerRequest>[
+      for (final contact in contacts) ...contact.prayerRequests,
+    ];
+    try {
+      allPrayers.addAll(
+        await DBHelper().prayerRequestDao.getPrayerRequests(
+              includeDeleted: true,
+            ),
+      );
+    } catch (_) {
+      // Export can run before the database is available in tests.
+    }
+    for (final prayer in allPrayers) {
+      if (seenPrayerSyncIds.add(prayer.syncId)) {
+        final map = prayer.toMap();
+        // Resolve interactionSyncId if linked
+        if (prayer.interactionId != null) {
+          final syncId = globalInteractionMap[prayer.interactionId!];
+          if (syncId != null) {
+            map['interactionSyncId'] = syncId;
           }
-          flatPrayerRequests.add(map);
         }
+        flatPrayerRequests.add(map);
       }
     }
 

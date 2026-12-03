@@ -722,12 +722,8 @@ class DBHelper {
     }
 
     // Legacy rows with an empty or dangling contactId would fail the FK on
-    // the rebuilt table; their participants remain the source of truth.
-    await db.execute('''
-      UPDATE prayer_requests SET contactId = NULL
-      WHERE contactId = '' OR contactId NOT IN (SELECT id FROM contacts)
-    ''');
-
+    // the rebuilt table; the SELECT below converts them to general prayers.
+    // Participant rows get the same treatment by only copying valid ones.
     await db.execute('''
       CREATE TABLE prayer_requests_v25 (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -755,17 +751,29 @@ class DBHelper {
         deletedAt, archivedAt
       )
       SELECT
-        id, syncId, contactId, interactionId, description, status,
+        id,
+        syncId,
+        CASE
+          WHEN contactId = ''
+            OR NOT EXISTS (SELECT 1 FROM contacts c WHERE c.id = prayer_requests.contactId)
+          THEN NULL
+          ELSE contactId
+        END,
+        interactionId, description, status,
         requestedAt, answeredAt, category, reflectionNotes, updatedAt,
         deletedAt, archivedAt
       FROM prayer_requests
     ''');
 
-    // Dropping the old table cascade-deletes the participants; copy them out
-    // first and reinsert them after the new table takes the old name.
+    // Dropping the old table cascade-deletes the participants; copy only the
+    // rows that survive both foreign keys, then reinsert after the new table
+    // takes the old name.
     await db.execute('''
       CREATE TABLE prayer_request_participants_v25 AS
-      SELECT prayerRequestId, contactId FROM prayer_request_participants
+      SELECT p.prayerRequestId, p.contactId
+      FROM prayer_request_participants p
+      WHERE EXISTS (SELECT 1 FROM prayer_requests r WHERE r.id = p.prayerRequestId)
+        AND EXISTS (SELECT 1 FROM contacts c WHERE c.id = p.contactId)
     ''');
 
     await db.execute('DROP TABLE prayer_requests');
@@ -774,7 +782,7 @@ class DBHelper {
     );
 
     await db.execute('''
-      INSERT INTO prayer_request_participants
+      INSERT OR IGNORE INTO prayer_request_participants
       SELECT prayerRequestId, contactId FROM prayer_request_participants_v25
     ''');
     await db.execute('DROP TABLE prayer_request_participants_v25');

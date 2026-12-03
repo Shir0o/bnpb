@@ -527,7 +527,7 @@ class _PrayerRequestDetailsPageState extends State<PrayerRequestDetailsPage> {
       spacing: 8,
       runSpacing: 6,
       children: [
-        if (_contacts.isEmpty)
+        if (_request.participantIds.isEmpty)
           Text(
             // A general prayer has no contact attached.
             'General prayer',

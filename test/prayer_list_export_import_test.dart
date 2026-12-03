@@ -6,6 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:bnpb/db/db_helper.dart';
 import 'package:bnpb/models/contact.dart';
 import 'package:bnpb/models/prayer_list.dart';
+import 'package:bnpb/models/prayer_request.dart';
 import 'package:bnpb/services/export_service.dart';
 import 'package:bnpb/services/import_service.dart';
 import 'package:bnpb/services/reminder_coordinator.dart';
@@ -119,6 +120,38 @@ void main() {
         tempDir.deleteSync(recursive: true);
       },
     );
+
+    test('a general prayer survives JSON export and import', () async {
+      final prayer = PrayerRequest(
+        participantIds: const [],
+        description: 'General prayer',
+        status: PrayerRequestStatus.pending,
+        requestedAt: DateTime.utc(2026, 12, 3),
+      );
+      await dbHelper.prayerRequestDao.insertPrayerRequest(prayer);
+
+      final payload = await ExportService().buildFullExportPayload(
+        await dbHelper.getContacts(),
+        const ['firstName', 'lastName'],
+      );
+      final prayers = payload['prayerRequests'] as List;
+      expect(prayers, hasLength(1));
+      expect(prayers.single['description'], 'General prayer');
+      expect(prayers.single['contactId'], isNull);
+
+      await dbHelper.clearAllData();
+      final tempDir = Directory.systemTemp.createTempSync();
+      final tempFile = File(p.join(tempDir.path, 'general_prayer.json'));
+      await tempFile.writeAsString(jsonEncode(payload));
+      await ImportService().importJsonExport(tempFile);
+
+      final restored = await dbHelper.prayerRequestDao.getPrayerRequests();
+      expect(restored, hasLength(1));
+      expect(restored.single.description, 'General prayer');
+      expect(restored.single.participantIds, isEmpty);
+
+      tempDir.deleteSync(recursive: true);
+    });
   });
 }
 

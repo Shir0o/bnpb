@@ -126,8 +126,7 @@ void main() {
 
     // contactId is now nullable.
     final columns = await db.rawQuery('PRAGMA table_info(prayer_requests)');
-    final contactColumn =
-        columns.singleWhere((c) => c['name'] == 'contactId');
+    final contactColumn = columns.singleWhere((c) => c['name'] == 'contactId');
     expect(contactColumn['notnull'], 0);
 
     // Rows preserved with their content.
@@ -165,7 +164,47 @@ void main() {
       "SELECT name FROM sqlite_master WHERE type = 'index' "
       "AND tbl_name = 'prayer_requests'",
     );
-    expect(indexes.map((i) => i['name']), contains('idx_prayer_requests_syncId'));
+    expect(
+        indexes.map((i) => i['name']), contains('idx_prayer_requests_syncId'));
+  });
+
+  test('migration 24 -> 25 cleans empty and dangling legacy references',
+      () async {
+    await seedV24();
+    await db.execute('PRAGMA foreign_keys = OFF');
+    await db.update(
+      'prayer_requests',
+      {'contactId': ''},
+      where: 'id = ?',
+      whereArgs: [2],
+    );
+    await db.insert('prayer_requests', {
+      'id': 3,
+      'syncId': 'pr-sync-3',
+      'contactId': 'missing-contact',
+      'description': 'Legacy broken link',
+      'status': 'pending',
+      'requestedAt': '2026-04-01T00:00:00.000Z',
+      'updatedAt': '2026-04-01T00:00:00.000Z',
+    });
+    await db.insert('prayer_request_participants', {
+      'prayerRequestId': 3,
+      'contactId': 'missing-contact',
+    });
+    await db.execute('PRAGMA foreign_keys = ON');
+
+    await dbHelper.migrateForTest(db, 24, 25);
+
+    final requests = await db.query('prayer_requests', orderBy: 'id');
+    expect(requests[1]['contactId'], isNull);
+    expect(requests[2]['contactId'], isNull);
+
+    final participants = await db.query('prayer_request_participants');
+    expect(participants, hasLength(2));
+    expect(
+      participants.where((p) => p['contactId'] == 'missing-contact'),
+      isEmpty,
+    );
   });
 
   test('after migration a request may have a null contactId', () async {
@@ -190,8 +229,7 @@ void main() {
     expect(rows.single['contactId'], isNull);
   });
 
-  test('after migration the contact foreign key is still enforced',
-      () async {
+  test('after migration the contact foreign key is still enforced', () async {
     await seedV24();
     await dbHelper.migrateForTest(db, 24, 25);
 
