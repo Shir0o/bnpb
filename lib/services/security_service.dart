@@ -179,12 +179,9 @@ class SecurityService {
   /// Returns the per-install MCP bearer token, generating and persisting one
   /// in secure storage on first use. The value is never logged.
   Future<String> getOrCreateMcpToken() async {
-    try {
-      final existing = await _secureStorage.read(key: _mcpBearerTokenKey);
-      if (existing != null && existing.isNotEmpty) return existing;
-    } catch (e) {
-      debugPrint('MCP token read failed: $e');
-    }
+    final existing = await _secureStorage.read(key: _mcpBearerTokenKey);
+    if (existing != null && existing.isNotEmpty) return existing;
+
     final random = Random.secure();
     final bytes = List<int>.generate(32, (_) => random.nextInt(256));
     final token = base64Url.encode(bytes).replaceAll('=', '');

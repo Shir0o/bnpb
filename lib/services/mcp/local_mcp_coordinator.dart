@@ -55,7 +55,12 @@ class LocalMcpCoordinator {
 
     final tokenProvider =
         tokenProviderOverride ?? SecurityService().getOrCreateMcpToken;
-    final token = await tokenProvider();
+    String? token;
+    try {
+      token = await tokenProvider();
+    } catch (_) {
+      return false;
+    }
     if (token == null || token.isEmpty) return false;
 
     final store = storeFactoryOverride?.call() ?? DbMcpQueueStore(DBHelper());
