@@ -759,7 +759,13 @@ class DBHelper {
           THEN NULL
           ELSE contactId
         END,
-        interactionId, description, status,
+        CASE
+          WHEN interactionId IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM interactions i WHERE i.id = prayer_requests.interactionId)
+          THEN NULL
+          ELSE interactionId
+        END,
+        description, status,
         requestedAt, answeredAt, category, reflectionNotes, updatedAt,
         deletedAt, archivedAt
       FROM prayer_requests
@@ -781,6 +787,10 @@ class DBHelper {
       'ALTER TABLE prayer_requests_v25 RENAME TO prayer_requests',
     );
 
+    // The old child table can still hold rows whose prayerRequestId was
+    // already dangling; DROP TABLE does not cascade those. Clear it before
+    // restoring only the valid backup rows.
+    await db.execute('DELETE FROM prayer_request_participants');
     await db.execute('''
       INSERT OR IGNORE INTO prayer_request_participants
       SELECT prayerRequestId, contactId FROM prayer_request_participants_v25

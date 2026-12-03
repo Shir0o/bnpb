@@ -182,6 +182,7 @@ void main() {
       'id': 3,
       'syncId': 'pr-sync-3',
       'contactId': 'missing-contact',
+      'interactionId': 4242,
       'description': 'Legacy broken link',
       'status': 'pending',
       'requestedAt': '2026-04-01T00:00:00.000Z',
@@ -191,6 +192,10 @@ void main() {
       'prayerRequestId': 3,
       'contactId': 'missing-contact',
     });
+    await db.insert('prayer_request_participants', {
+      'prayerRequestId': 999,
+      'contactId': 'c1',
+    });
     await db.execute('PRAGMA foreign_keys = ON');
 
     await dbHelper.migrateForTest(db, 24, 25);
@@ -198,6 +203,7 @@ void main() {
     final requests = await db.query('prayer_requests', orderBy: 'id');
     expect(requests[1]['contactId'], isNull);
     expect(requests[2]['contactId'], isNull);
+    expect(requests[2]['interactionId'], isNull);
 
     final participants = await db.query('prayer_request_participants');
     expect(participants, hasLength(2));
@@ -205,6 +211,12 @@ void main() {
       participants.where((p) => p['contactId'] == 'missing-contact'),
       isEmpty,
     );
+    expect(
+      participants.where((p) => p['prayerRequestId'] == 999),
+      isEmpty,
+    );
+    final violations = await db.rawQuery('PRAGMA foreign_key_check');
+    expect(violations, isEmpty);
   });
 
   test('after migration a request may have a null contactId', () async {
