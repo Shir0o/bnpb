@@ -63,7 +63,12 @@ class LocalMcpCoordinator {
       tools: McpQueueTools(store),
       bearerToken: token,
     );
-    await server.start();
+    try {
+      await server.start();
+    } catch (_) {
+      _server = null;
+      return false;
+    }
     _server = server;
     return true;
   }
