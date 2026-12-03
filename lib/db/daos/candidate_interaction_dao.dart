@@ -371,9 +371,9 @@ class CandidateInteractionDao extends BaseDao {
             : DateTime.parse(local['statusChangedAt'] as String);
         final remoteStatusChangedAt = candidate.statusChangedAt;
         final explicitReopen = !remoteDecision &&
+            localStatusChangedAt != null &&
             remoteStatusChangedAt != null &&
-            (localStatusChangedAt == null ||
-                remoteStatusChangedAt.isAfter(localStatusChangedAt));
+            remoteStatusChangedAt.isAfter(localStatusChangedAt);
 
         if (localDecision && !remoteDecision && !explicitReopen) {
           // A content edit on another device must not resurrect a decided

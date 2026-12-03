@@ -47,6 +47,7 @@ void main() {
           'possibleDuplicateOf',
           'duplicateReason',
           'createdInteractionSyncId',
+          'statusChangedAt',
           'updatedAt',
           'deletedAt',
         ]),
@@ -142,6 +143,39 @@ void main() {
       expect(columns, isNotEmpty);
       final contacts = await dbHelper.getContacts();
       expect(contacts.single.id, 'c1');
+    });
+
+    test('migration 23 -> 24 adds statusChangedAt', () async {
+      await db.execute('DROP TABLE candidate_interactions');
+      await db.execute('''
+        CREATE TABLE candidate_interactions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          syncId TEXT UNIQUE,
+          fingerprint TEXT NOT NULL UNIQUE,
+          occurredAt TEXT,
+          durationMinutes INTEGER,
+          activityName TEXT NOT NULL DEFAULT '',
+          summary TEXT NOT NULL DEFAULT '',
+          medium TEXT NOT NULL DEFAULT 'In Person',
+          rawComment TEXT NOT NULL DEFAULT '',
+          matchedContactIds TEXT NOT NULL DEFAULT '[]',
+          selected INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'pending',
+          possibleDuplicateOf TEXT,
+          duplicateReason TEXT,
+          createdInteractionSyncId TEXT,
+          updatedAt TEXT NOT NULL DEFAULT '1970-01-01T00:00:00.000Z',
+          deletedAt TEXT
+        )
+      ''');
+
+      await dbHelper.migrateForTest(db, 23, 24);
+
+      final columns = await db.rawQuery(
+        'PRAGMA table_info(candidate_interactions)',
+      );
+      final names = columns.map((c) => c['name'] as String).toSet();
+      expect(names, contains('statusChangedAt'));
     });
   });
 
@@ -464,6 +498,45 @@ void main() {
       expect(queue.single.fingerprint, 'fp-1');
       expect(queue.single.status, CandidateStatus.pending);
       expect(queue.single.statusChangedAt, reopenedAt);
+    });
+
+    test('a pre-fix decision without statusChangedAt stays decided', () async {
+      await dao.insertParsedCandidates([candidate('fp-1')]);
+      await dao.setStatusByFingerprints(
+        ['fp-1'],
+        CandidateStatus.imported,
+        createdInteractionSyncIdByFingerprint: {'fp-1': 'interaction-1'},
+      );
+      final decided = (await dao.getModifiedSince(null)).single;
+      // Simulate a row imported before statusChangedAt existed.
+      await db.update(
+        'candidate_interactions',
+        {'statusChangedAt': null},
+        where: 'fingerprint = ?',
+        whereArgs: ['fp-1'],
+      );
+
+      await dao.mergeRemoteRows([
+        CandidateInteraction(
+          fingerprint: 'fp-1',
+          occurredAt: decided.occurredAt,
+          durationMinutes: decided.durationMinutes,
+          activityName: decided.activityName,
+          summary: 'Edited pending row',
+          matchedContactIds: decided.matchedContactIds,
+          rawComment: decided.rawComment,
+          syncId: decided.syncId,
+          status: CandidateStatus.pending,
+          updatedAt: decided.updatedAt!.add(const Duration(hours: 1)),
+          statusChangedAt: decided.updatedAt!.add(const Duration(hours: 1)),
+        ),
+      ]);
+
+      expect(
+        await dao.getFingerprintsByStatus(CandidateStatus.imported),
+        {'fp-1'},
+      );
+      expect(await dao.loadQueue(), isEmpty);
     });
   });
 }

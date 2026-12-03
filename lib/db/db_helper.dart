@@ -27,7 +27,7 @@ import '../models/relationship.dart';
 import '../models/stage_move.dart';
 
 class DBHelper {
-  static const _dbVersion = 23;
+  static const _dbVersion = 24;
 
   static final DBHelper _instance = DBHelper._();
   static DBHelper? _testOverride;
@@ -674,6 +674,17 @@ class DBHelper {
     }
     if (oldVersion < 23) {
       await _createCandidateInteractions(db);
+    }
+    if (oldVersion < 24) {
+      final columns = await db.rawQuery(
+        'PRAGMA table_info(candidate_interactions)',
+      );
+      final names = columns.map((c) => c['name'] as String).toSet();
+      if (!names.contains('statusChangedAt')) {
+        await db.execute(
+          'ALTER TABLE candidate_interactions ADD COLUMN statusChangedAt TEXT',
+        );
+      }
     }
     if (oldVersion < 22) {
       final columns = await db.rawQuery('PRAGMA table_info(prayer_requests)');
