@@ -9,6 +9,7 @@ import '../services/security_service.dart';
 import '../constants/storage.dart';
 
 // DAOs
+import 'daos/candidate_interaction_dao.dart';
 import 'daos/contact_dao.dart';
 import 'daos/interaction_dao.dart';
 import 'daos/prayer_request_dao.dart';
@@ -25,7 +26,7 @@ import '../models/relationship.dart';
 import '../models/stage_move.dart';
 
 class DBHelper {
-  static const _dbVersion = 22;
+  static const _dbVersion = 23;
 
   static final DBHelper _instance = DBHelper._();
   static DBHelper? _testOverride;
@@ -54,6 +55,8 @@ class DBHelper {
   late final PrayerRequestDao prayerRequestDao = PrayerRequestDao(this);
   late final RelationshipDao relationshipDao = RelationshipDao(this);
   late final PrayerListDao prayerListDao = PrayerListDao(this);
+  late final CandidateInteractionDao candidateInteractionDao =
+      CandidateInteractionDao(this);
 
   @visibleForTesting
   static void setDatabaseForTest(Database db) {
@@ -62,6 +65,10 @@ class DBHelper {
 
   @visibleForTesting
   Future<void> createSchemaForTest(Database db) => _createSchema(db);
+
+  @visibleForTesting
+  Future<void> migrateForTest(Database db, int oldVersion, int newVersion) =>
+      _migrate(db, oldVersion, newVersion);
 
   Future<Database> get database {
     if (_database != null) {
@@ -248,6 +255,44 @@ class DBHelper {
     ''');
 
     await _createPrayedLog(db);
+    await _createCandidateInteractions(db);
+  }
+
+  /// Staging queue for Tempo/Simple Time Tracker CSV candidates. Synced
+  /// across devices like other tables; contact references in
+  /// `matchedContactIds` are deliberately not foreign keys.
+  Future<void> _createCandidateInteractions(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS candidate_interactions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        syncId TEXT UNIQUE,
+        fingerprint TEXT NOT NULL UNIQUE,
+        occurredAt TEXT,
+        durationMinutes INTEGER,
+        activityName TEXT NOT NULL DEFAULT '',
+        summary TEXT NOT NULL DEFAULT '',
+        medium TEXT NOT NULL DEFAULT 'In Person',
+        rawComment TEXT NOT NULL DEFAULT '',
+        matchedContactIds TEXT NOT NULL DEFAULT '[]',
+        selected INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'pending',
+        possibleDuplicateOf TEXT,
+        duplicateReason TEXT,
+        createdInteractionSyncId TEXT,
+        updatedAt TEXT NOT NULL DEFAULT '1970-01-01T00:00:00.000Z',
+        deletedAt TEXT
+      )
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_candidate_interactions_status_time
+      ON candidate_interactions(status, occurredAt)
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_candidate_interactions_upd
+      ON candidate_interactions(updatedAt)
+    ''');
   }
 
   // No foreign key on prayerRequestId: contact saves re-insert prayer_requests
@@ -625,6 +670,9 @@ class DBHelper {
         )
       ''');
     }
+    if (oldVersion < 23) {
+      await _createCandidateInteractions(db);
+    }
     if (oldVersion < 22) {
       final columns = await db.rawQuery('PRAGMA table_info(prayer_requests)');
       final names = columns.map((c) => c['name'] as String).toSet();
@@ -681,6 +729,7 @@ class DBHelper {
   Future<void> clearAllData() async {
     final db = await database;
     await db.transaction((txn) async {
+      await txn.delete('candidate_interactions');
       await txn.delete('meet_contexts');
       await txn.delete('interaction_participants');
       await txn.delete('interactions');

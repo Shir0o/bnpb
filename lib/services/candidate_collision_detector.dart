@@ -26,9 +26,14 @@ class CandidateCollisionDetector {
       Interaction? matchedDuplicate;
       String? reason;
 
+      final occurredAt = candidate.occurredAt;
+      if (occurredAt == null) {
+        result.add(candidate);
+        continue;
+      }
+
       for (final existing in existingInteractions) {
-        final timeDiff =
-            candidate.occurredAt.difference(existing.occurredAt).abs();
+        final timeDiff = occurredAt.difference(existing.occurredAt).abs();
         if (timeDiff <= windowDuration) {
           // Check shared contacts
           final commonContacts = candidate.matchedContactIds

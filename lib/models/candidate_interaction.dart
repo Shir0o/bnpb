@@ -1,5 +1,15 @@
 import 'package:bnpb/models/interaction.dart';
 
+/// Review lifecycle of a staged Time Tracker candidate. `imported` and
+/// `dismissed` rows act as tombstones that keep the decision synced across
+/// devices without showing up in the staging queue again.
+enum CandidateStatus { pending, drafted, imported, dismissed }
+
+/// Parses a stored [CandidateStatus] name, falling back to [fallback].
+CandidateStatus candidateStatusFromName(String? name,
+        [CandidateStatus fallback = CandidateStatus.pending]) =>
+    CandidateStatus.values.where((s) => s.name == name).firstOrNull ?? fallback;
+
 /// An in-memory and staged representation of an exported Simple Time Tracker row,
 /// mapped to prospective BNPB contacts and fields for user review.
 class CandidateInteraction {
@@ -16,6 +26,11 @@ class CandidateInteraction {
     bool? selected,
     this.possibleDuplicateOf,
     this.duplicateReason,
+    this.syncId,
+    this.status = CandidateStatus.pending,
+    this.updatedAt,
+    this.deletedAt,
+    this.createdInteractionSyncId,
   }) : selected = selected ??
             (rawComment.trim().isNotEmpty && matchedContactIds.isNotEmpty);
 
@@ -23,7 +38,10 @@ class CandidateInteraction {
   final String fingerprint;
 
   /// Start timestamp of the tracked activity.
-  final DateTime occurredAt;
+  ///
+  /// Null only for migrated imported/dismissed tombstones whose source record
+  /// was never staged (legacy preference fingerprints carry no timestamps).
+  final DateTime? occurredAt;
 
   /// Duration in minutes, if available.
   final int? durationMinutes;
@@ -52,6 +70,22 @@ class CandidateInteraction {
   /// Explanation of why this candidate was flagged as a collision (e.g. time and attendee).
   String? duplicateReason;
 
+  /// Cross-device identity of this candidate row. Generated when the row is
+  /// first persisted; kept stable so sync payloads dedupe cleanly.
+  final String? syncId;
+
+  /// Current review status of this candidate.
+  CandidateStatus status;
+
+  /// Last local or remote modification of this row; drives sync conflicts.
+  DateTime? updatedAt;
+
+  /// Soft-delete marker, reserved so sync can express removals.
+  DateTime? deletedAt;
+
+  /// SyncId of the [Interaction] created when this candidate was imported.
+  String? createdInteractionSyncId;
+
   /// Creates a copy of this [CandidateInteraction].
   CandidateInteraction copyWith({
     String? summary,
@@ -73,13 +107,18 @@ class CandidateInteraction {
       selected: selected ?? this.selected,
       possibleDuplicateOf: possibleDuplicateOf ?? this.possibleDuplicateOf,
       duplicateReason: duplicateReason ?? this.duplicateReason,
+      syncId: syncId,
+      status: status,
+      updatedAt: updatedAt,
+      deletedAt: deletedAt,
+      createdInteractionSyncId: createdInteractionSyncId,
     );
   }
 
   /// Converts this candidate into a committed [Interaction] entity.
   Interaction toInteraction() {
     return Interaction(
-      occurredAt: occurredAt,
+      occurredAt: occurredAt!,
       summary: summary,
       medium: medium,
       durationMinutes: durationMinutes,
@@ -92,7 +131,7 @@ class CandidateInteraction {
   Map<String, dynamic> toJson() {
     return {
       'fingerprint': fingerprint,
-      'occurredAt': occurredAt.toIso8601String(),
+      'occurredAt': occurredAt?.toIso8601String(),
       'durationMinutes': durationMinutes,
       'activityName': activityName,
       'summary': summary,
@@ -102,10 +141,16 @@ class CandidateInteraction {
       'selected': selected,
       'possibleDuplicateOf': possibleDuplicateOf,
       'duplicateReason': duplicateReason,
+      'syncId': syncId,
+      'status': status.name,
+      'updatedAt': updatedAt?.toIso8601String(),
+      'deletedAt': deletedAt?.toIso8601String(),
+      'createdInteractionSyncId': createdInteractionSyncId,
     };
   }
 
-  /// Deserializes a [CandidateInteraction] from JSON.
+  /// Deserializes a [CandidateInteraction] from JSON. Tolerates legacy
+  /// payloads that predate the sync fields.
   factory CandidateInteraction.fromJson(Map<String, dynamic> json) {
     final rawComment = json['rawComment'] as String? ?? '';
     final matchedIds = (json['matchedContactIds'] as List<dynamic>?)
@@ -114,7 +159,9 @@ class CandidateInteraction {
         [];
     return CandidateInteraction(
       fingerprint: json['fingerprint'] as String,
-      occurredAt: DateTime.parse(json['occurredAt'] as String),
+      occurredAt: json['occurredAt'] == null
+          ? null
+          : DateTime.parse(json['occurredAt'] as String),
       durationMinutes: json['durationMinutes'] as int?,
       activityName: json['activityName'] as String,
       summary: json['summary'] as String,
@@ -125,6 +172,15 @@ class CandidateInteraction {
           (rawComment.trim().isNotEmpty && matchedIds.isNotEmpty),
       possibleDuplicateOf: json['possibleDuplicateOf'] as String?,
       duplicateReason: json['duplicateReason'] as String?,
+      syncId: json['syncId'] as String?,
+      status: candidateStatusFromName(json['status'] as String?),
+      updatedAt: json['updatedAt'] == null
+          ? null
+          : DateTime.parse(json['updatedAt'] as String),
+      deletedAt: json['deletedAt'] == null
+          ? null
+          : DateTime.parse(json['deletedAt'] as String),
+      createdInteractionSyncId: json['createdInteractionSyncId'] as String?,
     );
   }
 }

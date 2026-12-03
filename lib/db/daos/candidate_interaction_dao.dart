@@ -1,0 +1,362 @@
+import 'dart:convert';
+
+import 'package:sqflite_sqlcipher/sqflite.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../models/candidate_interaction.dart';
+import '../base_dao.dart';
+import '../updated_since.dart';
+
+/// Persists the Time Tracker staging queue in the encrypted database.
+///
+/// Identity is the CSV record [CandidateInteraction.fingerprint]: rows are
+/// deduplicated by it, decisions (imported/dismissed) are recorded on it, and
+/// sync merges remote rows against it last-write-wins by `updatedAt`.
+class CandidateInteractionDao extends BaseDao {
+  CandidateInteractionDao(super.dbHelper);
+
+  static const _table = 'candidate_interactions';
+  static const _queueStatuses = ['pending', 'drafted'];
+
+  /// Inserts [candidates] that are not yet known locally (matched by
+  /// fingerprint). Existing rows are never overwritten, so user edits and
+  /// recorded decisions survive repeat parses of the same CSV.
+  ///
+  /// Returns how many rows were inserted.
+  Future<int> insertParsedCandidates(
+    List<CandidateInteraction> candidates,
+  ) async {
+    if (candidates.isEmpty) return 0;
+
+    final fingerprints = candidates.map((c) => c.fingerprint).toList();
+    final knownRows = await chunkedQuery(
+      table: _table,
+      inColumn: 'fingerprint',
+      values: fingerprints,
+    );
+    final known = knownRows.map((row) => row['fingerprint'] as String).toSet();
+
+    final fresh =
+        candidates.where((c) => !known.contains(c.fingerprint)).toList();
+    if (fresh.isEmpty) return 0;
+
+    final db = await database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    return db.transaction((txn) async {
+      var inserted = 0;
+      for (final candidate in fresh) {
+        final count = await txn.insert(
+          _table,
+          _toRow(candidate, updatedAt: now),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        inserted += count > 0 ? 1 : 0;
+      }
+      return inserted;
+    });
+  }
+
+  /// Pending and drafted candidates, newest first. Migrated tombstones
+  /// (imported/dismissed) carry no occurredAt and are excluded.
+  Future<List<CandidateInteraction>> loadQueue() async {
+    final db = await database;
+    final placeholders = List.filled(_queueStatuses.length, '?').join(',');
+    final rows = await db.query(
+      _table,
+      where: 'status IN ($placeholders) AND occurredAt IS NOT NULL',
+      whereArgs: _queueStatuses,
+      orderBy: 'occurredAt DESC',
+    );
+    return rows.map(_fromRow).toList();
+  }
+
+  /// Updates the content and status of the row matching [candidate]'s
+  /// fingerprint and bumps its `updatedAt`. No-op when the row is unknown so
+  /// updates cannot resurrect dismissed candidates.
+  Future<void> updateCandidate(CandidateInteraction candidate) async {
+    final db = await database;
+    await db.update(
+      _table,
+      _contentRow(
+        candidate,
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      ),
+      where: 'fingerprint = ?',
+      whereArgs: [candidate.fingerprint],
+    );
+  }
+
+  /// Applies [status] to [fingerprints]: existing rows are updated (optionally
+  /// recording the created interaction via
+  /// [createdInteractionSyncIdByFingerprint]), and fingerprints with no row
+  /// become content-less tombstones so the decision survives future syncs.
+  Future<void> setStatusByFingerprints(
+    Iterable<String> fingerprints,
+    CandidateStatus status, {
+    Map<String, String>? createdInteractionSyncIdByFingerprint,
+  }) async {
+    final fps = fingerprints.toSet();
+    if (fps.isEmpty) return;
+
+    final existingRows = await chunkedQuery(
+      table: _table,
+      inColumn: 'fingerprint',
+      values: fps.toList(),
+    );
+    final existing =
+        existingRows.map((r) => r['fingerprint'] as String).toSet();
+    final missing = fps.difference(existing);
+
+    final db = await database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      for (final fingerprint in existing) {
+        await txn.update(
+          _table,
+          {
+            'status': status.name,
+            'updatedAt': now,
+            if (createdInteractionSyncIdByFingerprint != null)
+              'createdInteractionSyncId':
+                  createdInteractionSyncIdByFingerprint[fingerprint],
+          },
+          where: 'fingerprint = ?',
+          whereArgs: [fingerprint],
+        );
+      }
+
+      for (final fingerprint in missing) {
+        await txn.insert(
+            _table,
+            _tombstoneRow(
+              fingerprint: fingerprint,
+              syncId: null,
+              status: status,
+              createdInteractionSyncId:
+                  createdInteractionSyncIdByFingerprint?[fingerprint],
+              updatedAt: now,
+            ));
+      }
+    });
+  }
+
+  /// All known fingerprints mapped to their current status, tombstones
+  /// included. Used to filter re-parsed CSV rows.
+  Future<Map<String, CandidateStatus>> getKnownFingerprintStatuses() async {
+    final db = await database;
+    final rows = await db.query(
+      _table,
+      columns: const ['fingerprint', 'status'],
+    );
+    return {
+      for (final row in rows)
+        row['fingerprint'] as String:
+            candidateStatusFromName(row['status'] as String?),
+    };
+  }
+
+  /// Fingerprints currently in [status].
+  Future<Set<String>> getFingerprintsByStatus(CandidateStatus status) async {
+    final db = await database;
+    final rows = await db.query(
+      _table,
+      columns: const ['fingerprint'],
+      where: 'status = ?',
+      whereArgs: [status.name],
+    );
+    return rows.map((row) => row['fingerprint'] as String).toSet();
+  }
+
+  /// Re-suggests dismissed candidates: rows with real content return to
+  /// `pending`; content-less tombstones are deleted so the next CSV parse
+  /// re-inserts them from scratch, mirroring the legacy preference behavior.
+  Future<void> clearDismissed() async {
+    final db = await database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.update(
+        _table,
+        {'status': CandidateStatus.pending.name, 'updatedAt': now},
+        where: "status = ? AND occurredAt IS NOT NULL",
+        whereArgs: [CandidateStatus.dismissed.name],
+      );
+      await txn.delete(
+        _table,
+        where: 'status = ? AND occurredAt IS NULL',
+        whereArgs: [CandidateStatus.dismissed.name],
+      );
+    });
+  }
+
+  /// Rows changed after [since], tombstones included, for sync export.
+  Future<List<CandidateInteraction>> getModifiedSince(DateTime? since) async {
+    final db = await database;
+    var rows = await db.query(
+      _table,
+      where: since != null ? updatedSinceDateClause : null,
+      whereArgs: since != null ? [updatedSinceDateArg(since)] : null,
+      orderBy: 'updatedAt DESC',
+    );
+    if (since != null) {
+      rows = rowsUpdatedAfter(rows, since);
+    }
+    return rows.map(_fromRow).toList();
+  }
+
+  /// Merges remote rows last-write-wins by fingerprint and `updatedAt`.
+  ///
+  /// A row wins wholesale when its `updatedAt` is strictly newer; the winner's
+  /// syncId is adopted so both devices converge on the same identity. Local
+  /// rows are never downgraded by stale remote payloads.
+  Future<void> mergeRemoteRows(List<CandidateInteraction> remote) async {
+    if (remote.isEmpty) return;
+
+    final localRows = await chunkedQuery(
+      table: _table,
+      inColumn: 'fingerprint',
+      values: remote.map((c) => c.fingerprint).toList(),
+    );
+    final localByFingerprint = {
+      for (final row in localRows)
+        row['fingerprint'] as String: Map<String, dynamic>.from(row),
+    };
+
+    final db = await database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      for (final candidate in remote) {
+        final local = localByFingerprint[candidate.fingerprint];
+        if (local == null) {
+          await txn.insert(
+            _table,
+            _toRow(candidate, updatedAt: now),
+            conflictAlgorithm: ConflictAlgorithm.ignore,
+          );
+          continue;
+        }
+
+        final remoteUpdatedAt = candidate.updatedAt;
+        final localUpdatedAt =
+            DateTime.parse(local['updatedAt'] as String? ?? '');
+        if (remoteUpdatedAt == null ||
+            !remoteUpdatedAt.isAfter(localUpdatedAt)) {
+          continue;
+        }
+
+        var syncId = candidate.syncId ?? local['syncId'] as String?;
+        if (syncId != null && syncId != (local['syncId'] as String?)) {
+          // Another local row may already own the remote syncId; keep the
+          // local identity rather than violating the unique constraint.
+          final taken = await txn.query(
+            _table,
+            columns: const ['fingerprint'],
+            where: 'syncId = ? AND fingerprint != ?',
+            whereArgs: [syncId, candidate.fingerprint],
+            limit: 1,
+          );
+          if (taken.isNotEmpty) syncId = local['syncId'] as String?;
+        }
+
+        await txn.update(
+          _table,
+          {
+            'syncId': syncId,
+            ..._contentRow(candidate, updatedAt: now),
+            'status': candidate.status.name,
+            if (candidate.createdInteractionSyncId != null)
+              'createdInteractionSyncId': candidate.createdInteractionSyncId,
+            'deletedAt': candidate.deletedAt?.toIso8601String(),
+          },
+          where: 'fingerprint = ?',
+          whereArgs: [candidate.fingerprint],
+        );
+      }
+    });
+  }
+
+  Map<String, Object?> _toRow(
+    CandidateInteraction candidate, {
+    required String updatedAt,
+  }) {
+    return {
+      'syncId': candidate.syncId ?? const Uuid().v4(),
+      ..._contentRow(candidate, updatedAt: updatedAt),
+      'status': candidate.status.name,
+      'createdInteractionSyncId': candidate.createdInteractionSyncId,
+      'deletedAt': candidate.deletedAt?.toIso8601String(),
+    };
+  }
+
+  Map<String, Object?> _contentRow(
+    CandidateInteraction candidate, {
+    required String updatedAt,
+  }) {
+    return {
+      'fingerprint': candidate.fingerprint,
+      'occurredAt': candidate.occurredAt?.toIso8601String(),
+      'durationMinutes': candidate.durationMinutes,
+      'activityName': candidate.activityName,
+      'summary': candidate.summary,
+      'medium': candidate.medium,
+      'rawComment': candidate.rawComment,
+      'matchedContactIds': jsonEncode(candidate.matchedContactIds),
+      'selected': candidate.selected ? 1 : 0,
+      'possibleDuplicateOf': candidate.possibleDuplicateOf,
+      'duplicateReason': candidate.duplicateReason,
+      'updatedAt': updatedAt,
+    };
+  }
+
+  Map<String, Object?> _tombstoneRow({
+    required String fingerprint,
+    required String? syncId,
+    required CandidateStatus status,
+    required String? createdInteractionSyncId,
+    required String updatedAt,
+  }) {
+    return {
+      'syncId': syncId ?? const Uuid().v4(),
+      'fingerprint': fingerprint,
+      'occurredAt': null,
+      'activityName': '',
+      'summary': '',
+      'medium': 'In Person',
+      'rawComment': '',
+      'matchedContactIds': '[]',
+      'selected': 0,
+      'status': status.name,
+      'createdInteractionSyncId': createdInteractionSyncId,
+      'updatedAt': updatedAt,
+    };
+  }
+
+  CandidateInteraction _fromRow(Map<String, Object?> row) {
+    final matchedContactIds =
+        jsonDecode(row['matchedContactIds'] as String? ?? '[]')
+                as List<dynamic>? ??
+            [];
+    final occurredAt = row['occurredAt'] as String?;
+    return CandidateInteraction(
+      fingerprint: row['fingerprint'] as String,
+      occurredAt: occurredAt == null ? null : DateTime.parse(occurredAt),
+      durationMinutes: row['durationMinutes'] as int?,
+      activityName: row['activityName'] as String? ?? '',
+      summary: row['summary'] as String? ?? '',
+      medium: row['medium'] as String? ?? 'In Person',
+      matchedContactIds: matchedContactIds.map((e) => e.toString()).toList(),
+      rawComment: row['rawComment'] as String? ?? '',
+      selected: (row['selected'] as int? ?? 0) == 1,
+      possibleDuplicateOf: row['possibleDuplicateOf'] as String?,
+      duplicateReason: row['duplicateReason'] as String?,
+      syncId: row['syncId'] as String?,
+      status: candidateStatusFromName(row['status'] as String?),
+      updatedAt: row['updatedAt'] == null
+          ? null
+          : DateTime.parse(row['updatedAt'] as String),
+      deletedAt: row['deletedAt'] == null
+          ? null
+          : DateTime.parse(row['deletedAt'] as String),
+      createdInteractionSyncId: row['createdInteractionSyncId'] as String?,
+    );
+  }
+}
