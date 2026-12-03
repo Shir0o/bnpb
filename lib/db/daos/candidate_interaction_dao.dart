@@ -188,6 +188,108 @@ class CandidateInteractionDao extends BaseDao {
     });
   }
 
+  /// One-time import of the legacy preference state (see
+  /// [TimeTrackerSyncService]): staged rows keep their resolved status, and
+  /// imported/dismissed fingerprints without a staged row become
+  /// content-less tombstones. Runs in a single transaction so a failure
+  /// leaves no half-migrated state behind.
+  Future<void> migrateLegacy({
+    required List<CandidateInteraction> staged,
+    required Set<String> importedFingerprints,
+    required Set<String> dismissedFingerprints,
+  }) async {
+    final db = await database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final stagedFingerprints = staged.map((c) => c.fingerprint).toSet();
+
+    await db.transaction((txn) async {
+      for (final candidate in staged) {
+        await txn.insert(
+          _table,
+          _toRow(candidate, updatedAt: now),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+
+      for (final fingerprint
+          in importedFingerprints.difference(stagedFingerprints)) {
+        await txn.insert(
+          _table,
+          _tombstoneRow(
+            fingerprint: fingerprint,
+            syncId: null,
+            status: CandidateStatus.imported,
+            createdInteractionSyncId: null,
+            updatedAt: now,
+          ),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+
+      for (final fingerprint
+          in dismissedFingerprints.difference(stagedFingerprints)) {
+        await txn.insert(
+          _table,
+          _tombstoneRow(
+            fingerprint: fingerprint,
+            syncId: null,
+            status: CandidateStatus.dismissed,
+            createdInteractionSyncId: null,
+            updatedAt: now,
+          ),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+    });
+  }
+
+  /// Deletes pending/drafted rows for [fingerprints]; imported/dismissed
+  /// decisions are kept.
+  Future<void> deleteQueueRows(Iterable<String> fingerprints) async {
+    final fps = fingerprints.toList();
+    if (fps.isEmpty) return;
+
+    final db = await database;
+    final placeholders = List.filled(_queueStatuses.length, '?').join(',');
+    for (var i = 0; i < fps.length; i += 900) {
+      final end = (i + 900 < fps.length) ? i + 900 : fps.length;
+      final chunk = fps.sublist(i, end);
+      final inPlaceholders = List.filled(chunk.length, '?').join(',');
+      await db.delete(
+        _table,
+        where: 'fingerprint IN ($inPlaceholders) AND status IN ($placeholders)',
+        whereArgs: [...chunk, ..._queueStatuses],
+      );
+    }
+  }
+
+  /// Drops pending/drafted rows whose fingerprint is not in [fingerprints].
+  Future<void> retainQueueRows(Set<String> fingerprints) async {
+    final db = await database;
+    final placeholders = List.filled(_queueStatuses.length, '?').join(',');
+    if (fingerprints.isEmpty) {
+      await db.delete(
+        _table,
+        where: 'status IN ($placeholders)',
+        whereArgs: _queueStatuses,
+      );
+      return;
+    }
+
+    final fps = fingerprints.toList();
+    for (var i = 0; i < fps.length; i += 900) {
+      final end = (i + 900 < fps.length) ? i + 900 : fps.length;
+      final chunk = fps.sublist(i, end);
+      final inPlaceholders = List.filled(chunk.length, '?').join(',');
+      await db.delete(
+        _table,
+        where:
+            'fingerprint NOT IN ($inPlaceholders) AND status IN ($placeholders)',
+        whereArgs: [...chunk, ..._queueStatuses],
+      );
+    }
+  }
+
   /// Rows changed after [since], tombstones included, for sync export.
   Future<List<CandidateInteraction>> getModifiedSince(DateTime? since) async {
     final db = await database;
