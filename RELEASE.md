@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.19.0](https://github.com/Shir0o/bnpb/compare/v1.18.1...v1.19.0) (2026-12-03)
+
+
+### Features
+
+* **macos:** enable Sparkle 2 updates and fix timezone startup crash ([#376](https://github.com/Shir0o/bnpb/issues/376)) ([b4751c2](https://github.com/Shir0o/bnpb/commit/b4751c2d0d5f4ec52a9d4863f185f296387f49fd))
+
 ## [1.18.1](https://github.com/Shir0o/bnpb/compare/v1.18.0...v1.18.1) (2026-12-03)
 
 
