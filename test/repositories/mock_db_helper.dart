@@ -6,9 +6,11 @@ import 'package:bnpb/models/notification_preference.dart';
 import 'package:bnpb/models/interaction.dart';
 import 'package:bnpb/models/prayer_request.dart';
 import 'package:bnpb/models/relationship.dart';
+import 'package:bnpb/models/candidate_interaction.dart';
 import 'package:bnpb/models/prayer_list.dart';
 import 'package:bnpb/models/stage_move.dart';
 
+import 'package:bnpb/db/daos/candidate_interaction_dao.dart';
 import 'package:bnpb/db/daos/contact_dao.dart';
 import 'package:bnpb/db/daos/interaction_dao.dart';
 import 'package:bnpb/db/daos/prayer_request_dao.dart';
@@ -16,6 +18,8 @@ import 'package:bnpb/db/daos/relationship_dao.dart';
 import 'package:bnpb/db/daos/prayer_list_dao.dart';
 
 class MockDBHelper implements DBHelper {
+  late final CandidateInteractionDao _candidateInteractionDao =
+      _MockCandidateInteractionDao(this);
   @override
   ContactDao get contactDao => throw UnimplementedError();
   @override
@@ -26,6 +30,9 @@ class MockDBHelper implements DBHelper {
   RelationshipDao get relationshipDao => throw UnimplementedError();
   @override
   PrayerListDao get prayerListDao => throw UnimplementedError();
+  @override
+  CandidateInteractionDao get candidateInteractionDao =>
+      _candidateInteractionDao;
 
   @override
   Future<Database> get database => throw UnimplementedError();
@@ -35,6 +42,10 @@ class MockDBHelper implements DBHelper {
 
   @override
   Future<void> createSchemaForTest(Database db) async {}
+
+  @override
+  Future<void> migrateForTest(Database db, int oldVersion, int newVersion) =>
+      throw UnimplementedError();
 
   @override
   Future<void> insertContact(Contact contact) => throw UnimplementedError();
@@ -216,6 +227,11 @@ class MockDBHelper implements DBHelper {
   @override
   Future<List<PrayerList>> getPrayerLists() async => [];
   @override
+  Future<List<CandidateInteraction>> getTimeTrackerCandidatesModifiedSince(
+          DateTime? since) async =>
+      [];
+
+  @override
   Future<List<PrayerList>> getPrayerListsModifiedSince(DateTime? since) =>
       throw UnimplementedError();
 
@@ -298,5 +314,22 @@ class MockDBHelper implements DBHelper {
     DateTime? start,
     DateTime? end,
   }) async =>
+      [];
+}
+
+/// A read-only, empty candidate DAO for widget tests that exercise Settings
+/// without a real encrypted database.
+class _MockCandidateInteractionDao extends CandidateInteractionDao {
+  _MockCandidateInteractionDao(super.dbHelper);
+
+  @override
+  Future<Set<String>> getFingerprintsByStatus(CandidateStatus status) async =>
+      {};
+
+  @override
+  Future<List<CandidateInteraction>> loadQueue() async => [];
+
+  @override
+  Future<List<CandidateInteraction>> getModifiedSince(DateTime? since) async =>
       [];
 }

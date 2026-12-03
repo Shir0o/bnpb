@@ -137,9 +137,18 @@ class _SettingsPageState extends State<SettingsPage>
 
   Future<void> _onTimeTrackerChanged() async {
     if (!mounted) return;
-    _dismissedRecordCount =
-        (await _timeTrackerService.getDismissedFingerprints()).length;
+    _dismissedRecordCount = await _loadDismissedRecordCount();
     if (mounted) setState(() {});
+  }
+
+  /// A settings-page badge must not strand the page when the encrypted DB
+  /// cannot be opened; the queue itself remains authoritative.
+  Future<int> _loadDismissedRecordCount() async {
+    try {
+      return (await _timeTrackerService.getDismissedFingerprints()).length;
+    } catch (_) {
+      return 0;
+    }
   }
 
   Future<void> _load() async {
@@ -152,8 +161,7 @@ class _SettingsPageState extends State<SettingsPage>
     _syncType = await SyncService().getSyncType();
     _sttFolderName = await _timeTrackerService.getDriveFolderName();
     _sttMarkers = (await _timeTrackerService.getNameMarkers()).join(', ');
-    _dismissedRecordCount =
-        (await _timeTrackerService.getDismissedFingerprints()).length;
+    _dismissedRecordCount = await _loadDismissedRecordCount();
     _cisaHasToken = await _cisaTrackerService.hasToken();
     _cisaLastSuccess = await _cisaTrackerService.getLastPushSuccess();
     _cisaLastError = await _cisaTrackerService.getLastPushError();

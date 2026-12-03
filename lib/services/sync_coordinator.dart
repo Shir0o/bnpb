@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bnpb/db/db_helper.dart';
 import 'package:bnpb/models/prayer_list.dart';
+import 'package:bnpb/models/candidate_interaction.dart';
 import 'package:bnpb/models/contact.dart';
 import 'package:bnpb/models/interaction.dart';
 import 'package:bnpb/models/prayer_request.dart';
@@ -76,13 +77,16 @@ class SyncCoordinator {
     final prayerLists = await _db.getPrayerListsModifiedSince(lastExport);
     final relationships = await _db.getRelationshipsModifiedSince(lastExport);
     final prayedLog = await _db.getPrayedLogModifiedSince(lastExport);
+    final timeTrackerCandidates =
+        await _db.getTimeTrackerCandidatesModifiedSince(lastExport);
 
     if (contacts.isEmpty &&
         interactions.isEmpty &&
         prayers.isEmpty &&
         prayerLists.isEmpty &&
         relationships.isEmpty &&
-        prayedLog.isEmpty) {
+        prayedLog.isEmpty &&
+        timeTrackerCandidates.isEmpty) {
       return const SyncResult(exportedCount: 0, importedCount: 0);
     }
 
@@ -140,6 +144,8 @@ class SyncCoordinator {
       'timestamp': now.toIso8601String(),
       'integrityCheck': 'valid',
       'contacts': contacts.map((c) => c.toMap()).toList(),
+      'timeTrackerCandidates':
+          timeTrackerCandidates.map((c) => c.toJson()).toList(),
       'interactions': interactions.map((i) => i.toMap()).toList(),
       'prayerRequests': enrichedPrayers,
       'prayedLog': prayedLog,
@@ -170,7 +176,8 @@ class SyncCoordinator {
           prayers.length +
           prayerLists.length +
           relationships.length +
-          prayedLog.length,
+          prayedLog.length +
+          timeTrackerCandidates.length,
       importedCount: 0,
     );
   }
@@ -243,6 +250,12 @@ class SyncCoordinator {
     // Merge Interactions
     if (data['interactions'] != null) {
       await _mergeInteractions(data['interactions'] as List);
+    }
+
+    // Merge Time Tracker candidates (after contacts/interactions; their
+    // matchedContactIds are not foreign keys so ordering does not matter)
+    if (data['timeTrackerCandidates'] != null) {
+      await _mergeTimeTrackerCandidates(data['timeTrackerCandidates'] as List);
     }
 
     // Merge Prayer Requests
@@ -453,6 +466,26 @@ class SyncCoordinator {
 
       await participantBatch.commit(noResult: true);
     });
+  }
+
+  /// Merges remote Time Tracker candidates last-write-wins by
+  /// fingerprint/updatedAt (see [CandidateInteractionDao.mergeRemoteRows]).
+  /// Decisions propagate in both directions so dismissing or importing a
+  /// candidate on one device settles it on the other.
+  Future<void> _mergeTimeTrackerCandidates(List<dynamic> remoteList) async {
+    if (remoteList.isEmpty) return;
+    final remoteCandidates = <CandidateInteraction>[];
+    for (final item in remoteList) {
+      try {
+        remoteCandidates.add(
+          CandidateInteraction.fromJson(Map<String, dynamic>.from(item)),
+        );
+      } catch (e) {
+        debugPrint('Skipping malformed remote Time Tracker candidate: $e');
+      }
+    }
+    if (remoteCandidates.isEmpty) return;
+    await _db.candidateInteractionDao.mergeRemoteRows(remoteCandidates);
   }
 
   Future<void> _mergePrayerRequests(List<dynamic> remoteList) async {

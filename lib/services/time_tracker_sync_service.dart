@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:bnpb/db/daos/candidate_interaction_dao.dart';
+import 'package:bnpb/db/db_helper.dart';
 import 'package:bnpb/models/candidate_interaction.dart';
 import 'package:bnpb/models/contact.dart';
 import 'package:bnpb/models/interaction.dart';
@@ -11,12 +14,17 @@ import 'package:bnpb/services/time_tracker_parser.dart';
 
 /// Service managing background check, download, parsing, and staging of Simple
 /// Time Tracker CSV records from Google Drive.
+///
+/// The staging queue lives in the encrypted database (via
+/// [CandidateInteractionDao]) so decisions survive restarts and sync across
+/// devices; the legacy SharedPreferences keys are migrated into it once.
 class TimeTrackerSyncService extends ChangeNotifier {
   static const String _prefKeyImportedFingerprints =
       'stt_imported_fingerprints';
   static const String _prefKeyDismissedFingerprints =
       'stt_dismissed_fingerprints';
   static const String _prefKeyStagedCandidates = 'stt_staged_candidates';
+  static const String _prefKeyDbMigrationDone = 'stt_candidate_db_migrated_v1';
   static const String _prefKeyDriveFolder = 'stt_drive_folder_name';
   static const String _prefKeyNameMarkers = 'stt_name_markers';
   static const String _prefKeyTitleBackfillDone = 'stt_title_backfill_v2';
@@ -31,12 +39,14 @@ class TimeTrackerSyncService extends ChangeNotifier {
   static const List<String> defaultNameMarkers = ['w/', 'with '];
 
   final GoogleDriveService _driveService;
+  final DBHelper _dbHelper;
   List<CandidateInteraction> _stagingQueue = [];
   bool _isSyncing = false;
 
   /// Creates a [TimeTrackerSyncService].
-  TimeTrackerSyncService({GoogleDriveService? driveService})
-      : _driveService = driveService ?? GoogleDriveService() {
+  TimeTrackerSyncService({GoogleDriveService? driveService, DBHelper? dbHelper})
+      : _driveService = driveService ?? GoogleDriveService(),
+        _dbHelper = dbHelper ?? DBHelper() {
     _loadFuture = _loadStagedCandidates();
   }
 
@@ -64,11 +74,11 @@ class TimeTrackerSyncService extends ChangeNotifier {
           updated.selected != item.selected ||
           updated.matchedContactIds.length != item.matchedContactIds.length) {
         _stagingQueue[i] = updated;
+        await _dao.updateCandidate(updated);
         changed++;
       }
     }
     if (changed > 0) {
-      await _saveStagedCandidates();
       notifyListeners();
     }
     return changed;
@@ -84,86 +94,134 @@ class TimeTrackerSyncService extends ChangeNotifier {
   /// Whether there are candidate interactions pending review.
   bool get hasStagedCandidates => _stagingQueue.isNotEmpty;
 
+  CandidateInteractionDao get _dao => _dbHelper.candidateInteractionDao;
+
   Future<void> _loadStagedCandidates() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final jsonStr = prefs.getString(_prefKeyStagedCandidates);
-      if (jsonStr != null && jsonStr.isNotEmpty) {
-        final list = jsonDecode(jsonStr) as List<dynamic>;
-        _stagingQueue = list
-            .map(
-              (item) =>
-                  CandidateInteraction.fromJson(item as Map<String, dynamic>),
-            )
-            .toList();
-        notifyListeners();
+      if (!(prefs.getBool(_prefKeyDbMigrationDone) ?? false)) {
+        await _migrateLegacyPreferences(prefs);
       }
+      _stagingQueue = await _dao.loadQueue();
+      notifyListeners();
     } catch (e) {
       debugPrint('Error loading staged candidates: $e');
     }
   }
 
-  Future<void> _saveStagedCandidates() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final jsonStr = jsonEncode(_stagingQueue.map((e) => e.toJson()).toList());
-      await prefs.setString(_prefKeyStagedCandidates, jsonStr);
-    } catch (e) {
-      debugPrint('Error saving staged candidates: $e');
+  /// One-time move of the legacy preference state into the encrypted DB:
+  /// staged JSON becomes pending rows, and imported/dismissed fingerprints
+  /// become decision tombstones that win over the staged state. The legacy
+  /// keys are only removed after the DB transaction succeeded; a marker
+  /// records that the migration ran so it never runs twice.
+  Future<void> _migrateLegacyPreferences(SharedPreferences prefs) async {
+    final stagedJson = prefs.getString(_prefKeyStagedCandidates);
+    final imported =
+        (prefs.getStringList(_prefKeyImportedFingerprints) ?? []).toSet();
+    final dismissed =
+        (prefs.getStringList(_prefKeyDismissedFingerprints) ?? []).toSet();
+
+    if ((stagedJson == null || stagedJson.isEmpty) &&
+        imported.isEmpty &&
+        dismissed.isEmpty) {
+      await prefs.setBool(_prefKeyDbMigrationDone, true);
+      return;
     }
+
+    final staged = <CandidateInteraction>[];
+    if (stagedJson != null && stagedJson.isNotEmpty) {
+      staged.addAll(
+        (jsonDecode(stagedJson) as List<dynamic>).map(
+          (item) => CandidateInteraction.fromJson(item as Map<String, dynamic>),
+        ),
+      );
+    }
+
+    for (final candidate in staged) {
+      candidate.status = dismissed.contains(candidate.fingerprint)
+          ? CandidateStatus.dismissed
+          : imported.contains(candidate.fingerprint)
+              ? CandidateStatus.imported
+              : CandidateStatus.pending;
+    }
+
+    await _dao.migrateLegacy(
+      staged: staged,
+      importedFingerprints: imported,
+      dismissedFingerprints: dismissed,
+    );
+
+    await prefs.remove(_prefKeyStagedCandidates);
+    await prefs.remove(_prefKeyImportedFingerprints);
+    await prefs.remove(_prefKeyDismissedFingerprints);
+    await prefs.setBool(_prefKeyDbMigrationDone, true);
+  }
+
+  Future<void> _reloadQueue() async {
+    _stagingQueue = await _dao.loadQueue();
   }
 
   /// Retrieves the set of record fingerprints that have already been imported.
-  Future<Set<String>> getImportedFingerprints() async {
-    final prefs = await SharedPreferences.getInstance();
-    final list = prefs.getStringList(_prefKeyImportedFingerprints) ?? [];
-    return list.toSet();
-  }
+  Future<Set<String>> getImportedFingerprints() =>
+      _dao.getFingerprintsByStatus(CandidateStatus.imported);
 
   /// Retrieves the set of record fingerprints the user explicitly dismissed.
-  Future<Set<String>> getDismissedFingerprints() async {
-    final prefs = await SharedPreferences.getInstance();
-    final list = prefs.getStringList(_prefKeyDismissedFingerprints) ?? [];
-    return list.toSet();
-  }
+  Future<Set<String>> getDismissedFingerprints() =>
+      _dao.getFingerprintsByStatus(CandidateStatus.dismissed);
 
-  /// Marks [fingerprints] as imported in persistent storage and removes them from staging.
-  Future<void> markImported(Iterable<String> fingerprints) async {
-    final prefs = await SharedPreferences.getInstance();
-    final current =
-        (prefs.getStringList(_prefKeyImportedFingerprints) ?? []).toSet();
-    current.addAll(fingerprints);
-    await prefs.setStringList(_prefKeyImportedFingerprints, current.toList());
-
-    // Also remove from staging queue
-    removeCandidates(fingerprints);
+  /// Marks [fingerprints] as imported in the DB and removes them from staging.
+  ///
+  /// [createdInteractionSyncIds] optionally records, per fingerprint, the
+  /// syncId of the interaction created from that candidate.
+  Future<void> markImported(
+    Iterable<String> fingerprints, {
+    Map<String, String>? createdInteractionSyncIds,
+  }) async {
+    await _dao.setStatusByFingerprints(
+      fingerprints,
+      CandidateStatus.imported,
+      createdInteractionSyncIdByFingerprint: createdInteractionSyncIds,
+    );
+    await _reloadQueue();
+    notifyListeners();
   }
 
   /// Marks [fingerprints] as dismissed so future syncs skip them, and removes
   /// them from the staging queue without creating Interactions.
   Future<void> dismissCandidates(Iterable<String> fingerprints) async {
-    final prefs = await SharedPreferences.getInstance();
-    final current =
-        (prefs.getStringList(_prefKeyDismissedFingerprints) ?? []).toSet();
-    current.addAll(fingerprints);
-    await prefs.setStringList(_prefKeyDismissedFingerprints, current.toList());
-
-    removeCandidates(fingerprints);
+    await _dao.setStatusByFingerprints(
+      fingerprints,
+      CandidateStatus.dismissed,
+    );
+    await _reloadQueue();
+    notifyListeners();
   }
 
   /// Clears all dismissed fingerprints so previously dismissed candidates
   /// are suggested again on future syncs.
   Future<void> clearDismissed() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_prefKeyDismissedFingerprints);
+    await _dao.clearDismissed();
+    await _reloadQueue();
     notifyListeners();
   }
 
-  /// Replaces the current staging queue with [candidates].
+  /// Replaces the current staging queue with [candidates]. Existing rows keep
+  /// their recorded decisions; queued rows outside [candidates] are dropped.
   void setStagingQueue(List<CandidateInteraction> candidates) {
-    _stagingQueue = List.from(candidates);
-    _saveStagedCandidates();
-    notifyListeners();
+    unawaited(_replaceStagingQueue(candidates));
+  }
+
+  Future<void> _replaceStagingQueue(
+    List<CandidateInteraction> candidates,
+  ) async {
+    try {
+      await _dao.insertParsedCandidates(candidates);
+      await _dao.retainQueueRows(candidates.map((c) => c.fingerprint).toSet());
+      await _reloadQueue();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Error replacing staging queue: $e');
+    }
   }
 
   /// Updates an existing candidate in the staging queue.
@@ -173,24 +231,40 @@ class TimeTrackerSyncService extends ChangeNotifier {
     );
     if (idx != -1) {
       _stagingQueue[idx] = candidate;
-      _saveStagedCandidates();
+      unawaited(_persistCandidate(candidate));
       notifyListeners();
     }
   }
 
+  Future<void> _persistCandidate(CandidateInteraction candidate) async {
+    try {
+      await _dao.updateCandidate(candidate);
+    } catch (e) {
+      debugPrint('Error persisting candidate edit: $e');
+    }
+  }
+
   /// Removes candidates matching [fingerprints] from the staging queue.
+  /// Only pending/drafted rows are deleted; imported/dismissed decisions are
+  /// preserved.
   void removeCandidates(Iterable<String> fingerprints) {
     final fpSet = fingerprints.toSet();
     _stagingQueue.removeWhere((e) => fpSet.contains(e.fingerprint));
-    _saveStagedCandidates();
+    unawaited(_deleteQueueRows(fpSet));
     notifyListeners();
+  }
+
+  Future<void> _deleteQueueRows(Iterable<String> fingerprints) async {
+    try {
+      await _dao.deleteQueueRows(fingerprints);
+    } catch (e) {
+      debugPrint('Error removing staged candidates: $e');
+    }
   }
 
   /// Clears all candidates from the staging queue.
   void clearStagingQueue() {
-    _stagingQueue.clear();
-    _saveStagedCandidates();
-    notifyListeners();
+    removeCandidates(_stagingQueue.map((c) => c.fingerprint));
   }
 
   /// Returns the configured Google Drive folder name, defaulting to [defaultDriveFolderName].
@@ -228,8 +302,8 @@ class TimeTrackerSyncService extends ChangeNotifier {
   /// Queries Google Drive for the newest `tempo_records_automatic*.csv` or
   /// `stt_records_automatic*.csv` in the
   /// configured folder (or [folderName]), parses rows tagged with "Contact",
-  /// filters already imported items, checks collisions against [existingInteractions],
-  /// and populates the staging queue.
+  /// inserts candidates not yet known to the database (never overwriting
+  /// recorded decisions or user edits), and returns the DB-backed queue.
   Future<List<CandidateInteraction>> syncFromDrive({
     required List<Contact> contacts,
     List<Interaction>? existingInteractions,
@@ -246,8 +320,6 @@ class TimeTrackerSyncService extends ChangeNotifier {
       );
 
       if (latestFile == null || latestFile.id == null) {
-        _isSyncing = false;
-        notifyListeners();
         return _stagingQueue;
       }
 
@@ -261,16 +333,11 @@ class TimeTrackerSyncService extends ChangeNotifier {
         markers: markers,
       );
 
-      final importedFps = await getImportedFingerprints();
-      final dismissedFps = await getDismissedFingerprints();
-
-      // Only retain candidates that have not yet been imported or dismissed
+      // Rows already known to the DB (pending, drafted, imported or
+      // dismissed) are skipped; their stored state wins over a re-parse.
+      final known = await _dao.getKnownFingerprintStatuses();
       var newCandidates = parsedCandidates
-          .where(
-            (c) =>
-                !importedFps.contains(c.fingerprint) &&
-                !dismissedFps.contains(c.fingerprint),
-          )
+          .where((c) => !known.containsKey(c.fingerprint))
           .toList();
 
       if (existingInteractions != null && existingInteractions.isNotEmpty) {
@@ -280,7 +347,8 @@ class TimeTrackerSyncService extends ChangeNotifier {
         );
       }
 
-      setStagingQueue(newCandidates);
+      await _dao.insertParsedCandidates(newCandidates);
+      await _reloadQueue();
       return _stagingQueue;
     } finally {
       _isSyncing = false;
@@ -339,15 +407,22 @@ class TimeTrackerSyncService extends ChangeNotifier {
     return fixed;
   }
 
-  /// Commits confirmed [CandidateInteraction]s to the database and marks their fingerprints as imported.
+  /// Commits confirmed [CandidateInteraction]s to the database and marks their
+  /// fingerprints as imported, recording each created interaction's syncId so
+  /// the decision stays linked across devices.
   Future<void> commitCandidates(
     List<CandidateInteraction> candidates, {
     required Future<void> Function(Interaction interaction) saveInteraction,
   }) async {
+    final createdInteractionSyncIds = <String, String>{};
     for (final candidate in candidates) {
       final interaction = candidate.toInteraction();
       await saveInteraction(interaction);
+      createdInteractionSyncIds[candidate.fingerprint] = interaction.syncId;
     }
-    await markImported(candidates.map((c) => c.fingerprint));
+    await markImported(
+      candidates.map((c) => c.fingerprint),
+      createdInteractionSyncIds: createdInteractionSyncIds,
+    );
   }
 }

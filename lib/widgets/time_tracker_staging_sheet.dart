@@ -40,7 +40,10 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
   void initState() {
     super.initState();
     _items = widget.candidates.map((e) => e.copyWith()).toList()
-      ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
+      ..sort(
+        (a, b) => (b.occurredAt ?? DateTime(0))
+            .compareTo(a.occurredAt ?? DateTime(0)),
+      );
   }
 
   int get _selectedCount => _items.where((e) => e.selected).length;
@@ -281,7 +284,7 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
                   ],
                 ),
                 Text(
-                  '${dateFormat.format(item.occurredAt)} (${item.durationMinutes ?? 0}m)',
+                  '${dateFormat.format(item.occurredAt ?? DateTime(0))} (${item.durationMinutes ?? 0}m)',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.secondaryText,
                   ),

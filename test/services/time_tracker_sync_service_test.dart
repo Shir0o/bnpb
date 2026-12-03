@@ -1,6 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'package:bnpb/db/db_helper.dart';
 import 'package:bnpb/models/candidate_interaction.dart';
 import 'package:bnpb/models/contact.dart';
 import 'package:bnpb/models/interaction.dart';
@@ -10,12 +15,28 @@ import 'package:googleapis/drive/v3.dart' as drive;
 
 class MockGoogleDriveService extends Mock implements GoogleDriveService {}
 
+/// The void staging APIs (setStagingQueue, updateCandidate, removeCandidates)
+/// persist asynchronously, so tests wait for the resulting state.
+Future<void> pumpUntil(bool Function() condition) async {
+  for (var i = 0; i < 100; i++) {
+    if (condition()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  fail('Condition not met in time');
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
 
   group('TimeTrackerSyncService', () {
     late MockGoogleDriveService mockDriveService;
     late TimeTrackerSyncService syncService;
+    late Database db;
 
     const sampleCsv = '''
 activity name,time started,time ended,comment,categories,record tags,duration,duration minutes
@@ -28,11 +49,34 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
       Contact(id: 'c2', firstName: 'Benji', lastName: 'Lee'),
     ];
 
-    setUp(() {
+    setUp(() async {
       SharedPreferences.setMockInitialValues({});
+      db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+      DBHelper.setDatabaseForTest(db);
+      await DBHelper().createSchemaForTest(db);
       mockDriveService = MockGoogleDriveService();
       syncService = TimeTrackerSyncService(driveService: mockDriveService);
+      // Settle the constructor's async load so it cannot race the test body
+      // across mock-preference resets and database overrides.
+      await syncService.ensureLoaded();
     });
+
+    tearDown(() => db.close());
+
+    void mockDriveCsv(String csv) {
+      final driveFile = drive.File()
+        ..id = 'file_123'
+        ..name = 'stt_records_automatic (4).csv'
+        ..modifiedTime = DateTime.parse('2025-09-20 00:00:00Z');
+      when(
+        () => mockDriveService.findLatestFileInFolder(
+          folderName: 'Time track',
+          namePrefixes: TimeTrackerSyncService.exportFilePrefixes,
+        ),
+      ).thenAnswer((_) async => driveFile);
+      when(() => mockDriveService.downloadFileAsString('file_123'))
+          .thenAnswer((_) async => csv);
+    }
 
     test(
       'getDriveFolderName defaults to Time track and can be configured',
@@ -82,29 +126,21 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
     );
 
     test(
-      'syncFromDrive parses candidates from newest file in Time track folder',
+      'syncFromDrive parses candidates newest first into the DB-backed queue',
       () async {
-        final driveFile = drive.File()
-          ..id = 'file_123'
-          ..name = 'stt_records_automatic (4).csv'
-          ..modifiedTime = DateTime.parse('2025-09-20 00:00:00Z');
-
-        when(
-          () => mockDriveService.findLatestFileInFolder(
-            folderName: 'Time track',
-            namePrefixes: TimeTrackerSyncService.exportFilePrefixes,
-          ),
-        ).thenAnswer((_) async => driveFile);
-
-        when(() => mockDriveService.downloadFileAsString('file_123'))
-            .thenAnswer((_) async => sampleCsv);
+        mockDriveCsv(sampleCsv);
 
         final candidates = await syncService.syncFromDrive(contacts: contacts);
 
         expect(candidates.length, 2);
-        expect(candidates[0].activityName, 'Lunch');
-        expect(candidates[1].activityName, 'Dinner');
+        expect(candidates.first.activityName, 'Dinner');
+        expect(candidates.last.activityName, 'Lunch');
         expect(syncService.stagingQueue.length, 2);
+
+        // The queue survives a service reload from the database.
+        final reloaded = TimeTrackerSyncService(driveService: mockDriveService);
+        await reloaded.ensureLoaded();
+        expect(reloaded.stagingQueue.length, 2);
       },
     );
 
@@ -124,7 +160,7 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
             .thenAnswer((_) async => sampleCsv);
 
         final before = await syncService.syncFromDrive(contacts: contacts);
-        await syncService.markImported([before.first.fingerprint]);
+        await syncService.markImported([before.last.fingerprint]);
         final queued = syncService.stagingQueue.map((c) => c.fingerprint);
 
         // Tempo renames the same Drive file in place.
@@ -147,17 +183,7 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
     test(
       'a scan that finds no export keeps the queue as it was',
       () async {
-        final file = drive.File()
-          ..id = 'export'
-          ..name = 'stt_records_automatic.csv';
-        when(
-          () => mockDriveService.findLatestFileInFolder(
-            folderName: 'Time track',
-            namePrefixes: TimeTrackerSyncService.exportFilePrefixes,
-          ),
-        ).thenAnswer((_) async => file);
-        when(() => mockDriveService.downloadFileAsString('export'))
-            .thenAnswer((_) async => sampleCsv);
+        mockDriveCsv(sampleCsv);
         await syncService.syncFromDrive(contacts: contacts);
 
         when(
@@ -172,38 +198,42 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
     );
 
     test(
-        'deduplication ignores fingerprints that were already confirmed and imported',
-        () async {
-      final driveFile = drive.File()
-        ..id = 'file_123'
-        ..name = 'stt_records_automatic (4).csv';
+      'deduplication ignores fingerprints that were already confirmed and imported',
+      () async {
+        mockDriveCsv(sampleCsv);
 
-      when(
-        () => mockDriveService.findLatestFileInFolder(
-          folderName: 'Time track',
-          namePrefixes: TimeTrackerSyncService.exportFilePrefixes,
-        ),
-      ).thenAnswer((_) async => driveFile);
+        // First sync
+        final candidates1 = await syncService.syncFromDrive(contacts: contacts);
+        expect(candidates1.length, 2);
 
-      when(() => mockDriveService.downloadFileAsString('file_123'))
-          .thenAnswer((_) async => sampleCsv);
+        // Mark the first candidate as imported
+        await syncService.markImported([candidates1.last.fingerprint]);
 
-      // First sync
-      final candidates1 = await syncService.syncFromDrive(contacts: contacts);
-      expect(candidates1.length, 2);
+        // Second sync should only have the unimported candidate
+        final candidates2 = await syncService.syncFromDrive(contacts: contacts);
+        expect(candidates2.length, 1);
+        expect(candidates2.single.activityName, 'Dinner');
+      },
+    );
 
-      // Mark the first candidate as imported
-      await syncService.markImported([candidates1.first.fingerprint]);
+    test('existing user edits survive a repeat sync', () async {
+      mockDriveCsv(sampleCsv);
+      final first = await syncService.syncFromDrive(contacts: contacts);
 
-      // Second sync should only have the 2nd unimported candidate
-      final candidates2 = await syncService.syncFromDrive(contacts: contacts);
-      expect(candidates2.length, 1);
-      expect(candidates2.first.activityName, 'Dinner');
+      final edited = first.singleWhere((c) => c.activityName == 'Dinner')
+        ..summary = 'My own title'
+        ..medium = 'Phone call';
+      syncService.updateCandidate(edited);
+
+      final again = await syncService.syncFromDrive(contacts: contacts);
+      final kept = again.singleWhere((c) => c.activityName == 'Dinner');
+      expect(kept.summary, 'My own title');
+      expect(kept.medium, 'Phone call');
     });
 
     test(
       'stagingQueue maintains candidates and allows updating or removing',
-      () {
+      () async {
         final candidate = CandidateInteraction(
           fingerprint: 'fp1',
           occurredAt: DateTime.now(),
@@ -215,7 +245,7 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
         );
 
         syncService.setStagingQueue([candidate]);
-        expect(syncService.stagingQueue.length, 1);
+        await pumpUntil(() => syncService.stagingQueue.length == 1);
 
         // Update candidate
         candidate.summary = 'Morning Coffee w/ Abel';
@@ -227,26 +257,32 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
 
         // Dismiss / remove candidate
         syncService.removeCandidates([candidate.fingerprint]);
+        await pumpUntil(() => syncService.stagingQueue.isEmpty);
         expect(syncService.stagingQueue, isEmpty);
+      },
+    );
+
+    test(
+      'setStagingQueue replaces queued rows without touching tombstones',
+      () async {
+        mockDriveCsv(sampleCsv);
+        final first = await syncService.syncFromDrive(contacts: contacts);
+        await syncService.markImported([first.last.fingerprint]);
+
+        syncService.setStagingQueue([]);
+        await pumpUntil(() => syncService.stagingQueue.isEmpty);
+        // The queue is empty but the recorded import survives.
+        expect(
+          await syncService.getImportedFingerprints(),
+          contains(first.last.fingerprint),
+        );
       },
     );
 
     test(
         'dismissCandidates persists fingerprints and filters them from future syncs',
         () async {
-      final driveFile = drive.File()
-        ..id = 'file_123'
-        ..name = 'stt_records_automatic (4).csv';
-
-      when(
-        () => mockDriveService.findLatestFileInFolder(
-          folderName: 'Time track',
-          namePrefixes: TimeTrackerSyncService.exportFilePrefixes,
-        ),
-      ).thenAnswer((_) async => driveFile);
-
-      when(() => mockDriveService.downloadFileAsString('file_123'))
-          .thenAnswer((_) async => sampleCsv);
+      mockDriveCsv(sampleCsv);
 
       // First sync
       final candidates1 = await syncService.syncFromDrive(contacts: contacts);
@@ -264,25 +300,13 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
       // Second sync should skip the dismissed candidate
       final candidates2 = await syncService.syncFromDrive(contacts: contacts);
       expect(candidates2.length, 1);
-      expect(candidates2.first.activityName, 'Dinner');
+      expect(candidates2.single.activityName, 'Lunch');
     });
 
     test(
       'clearDismissed allows dismissed candidates to be suggested again',
       () async {
-        final driveFile = drive.File()
-          ..id = 'file_123'
-          ..name = 'stt_records_automatic (4).csv';
-
-        when(
-          () => mockDriveService.findLatestFileInFolder(
-            folderName: 'Time track',
-            namePrefixes: TimeTrackerSyncService.exportFilePrefixes,
-          ),
-        ).thenAnswer((_) async => driveFile);
-
-        when(() => mockDriveService.downloadFileAsString('file_123'))
-            .thenAnswer((_) async => sampleCsv);
+        mockDriveCsv(sampleCsv);
 
         final candidates1 = await syncService.syncFromDrive(contacts: contacts);
         await syncService.dismissCandidates([candidates1.first.fingerprint]);
@@ -295,6 +319,161 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
         expect(candidates2.length, 2);
       },
     );
+
+    test('commitCandidates records the created interaction syncId', () async {
+      mockDriveCsv(sampleCsv);
+      final candidates = await syncService.syncFromDrive(contacts: contacts);
+      final saved = <Interaction>[];
+
+      await syncService.commitCandidates(
+        candidates,
+        saveInteraction: (interaction) async => saved.add(interaction),
+      );
+
+      expect(saved, hasLength(2));
+      expect(
+        await syncService.getImportedFingerprints(),
+        candidates.map((c) => c.fingerprint).toSet(),
+      );
+      expect(syncService.stagingQueue, isEmpty);
+
+      final rows = await db.query(
+        'candidate_interactions',
+        where: 'status = ?',
+        whereArgs: ['imported'],
+      );
+      final createdSyncIds =
+          rows.map((row) => row['createdInteractionSyncId'] as String?).toSet();
+      expect(
+        createdSyncIds,
+        saved.map((interaction) => interaction.syncId).toSet(),
+      );
+    });
+
+    group('legacy preference migration', () {
+      const stagedKey = 'stt_staged_candidates';
+      const importedKey = 'stt_imported_fingerprints';
+      const dismissedKey = 'stt_dismissed_fingerprints';
+      const migrationKey = 'stt_candidate_db_migrated_v1';
+
+      CandidateInteraction legacyStaged(String fingerprint, String summary) =>
+          CandidateInteraction(
+            fingerprint: fingerprint,
+            occurredAt: DateTime.parse('2026-01-02T10:00:00Z'),
+            durationMinutes: 60,
+            activityName: 'Lunch',
+            summary: summary,
+            matchedContactIds: ['c1'],
+            rawComment: 'w/ Abel',
+          );
+
+      String stagedJson(List<CandidateInteraction> candidates) =>
+          jsonEncode(candidates.map((c) => c.toJson()).toList());
+
+      test(
+        'migrates staged, imported and dismissed preferences exactly once',
+        () async {
+          final staged = legacyStaged('fp-staged', 'Staged lunch');
+          SharedPreferences.setMockInitialValues({
+            stagedKey: stagedJson([staged]),
+            importedKey: <String>['fp-imported-only'],
+            dismissedKey: <String>['fp-dismissed-only'],
+          });
+
+          final service =
+              TimeTrackerSyncService(driveService: mockDriveService);
+          await service.ensureLoaded();
+
+          // Staged candidate lands in the queue; decided fingerprints become
+          // tombstones and stay out of the queue.
+          expect(
+            service.stagingQueue.single.fingerprint,
+            'fp-staged',
+          );
+          expect(
+            await service.getImportedFingerprints(),
+            {'fp-imported-only'},
+          );
+          expect(
+            await service.getDismissedFingerprints(),
+            {'fp-dismissed-only'},
+          );
+
+          // Old keys are removed only after the DB transaction succeeded.
+          final prefs = await SharedPreferences.getInstance();
+          expect(prefs.getString(stagedKey), isNull);
+          expect(prefs.getStringList(importedKey) ?? [], isEmpty);
+          expect(prefs.getStringList(dismissedKey) ?? [], isEmpty);
+          expect(prefs.getBool(migrationKey), isTrue);
+
+          // The second service load reads from the DB without re-importing.
+          final again = TimeTrackerSyncService(driveService: mockDriveService);
+          await again.ensureLoaded();
+          expect(again.stagingQueue.single.fingerprint, 'fp-staged');
+          final statuses = await DBHelper()
+              .candidateInteractionDao
+              .getKnownFingerprintStatuses();
+          expect(statuses, hasLength(3));
+        },
+      );
+
+      test('imported/dismissed decisions win over the staged state', () async {
+        final staged = legacyStaged('fp-decided', 'Staged lunch');
+        SharedPreferences.setMockInitialValues({
+          stagedKey: stagedJson([staged]),
+          dismissedKey: <String>['fp-decided'],
+        });
+
+        final service = TimeTrackerSyncService(driveService: mockDriveService);
+        await service.ensureLoaded();
+
+        expect(service.stagingQueue, isEmpty);
+        expect(
+          await service.getDismissedFingerprints(),
+          {'fp-decided'},
+        );
+      });
+
+      test('keeps legacy keys when the DB write fails', () async {
+        final staged = legacyStaged('fp-staged', 'Staged lunch');
+        SharedPreferences.setMockInitialValues({
+          stagedKey: stagedJson([staged]),
+          importedKey: <String>['fp-imported-only'],
+        });
+
+        // A closed database makes the migration transaction throw.
+        final brokenDb = await databaseFactory.openDatabase(
+          inMemoryDatabasePath,
+        );
+        await brokenDb.close();
+        DBHelper.setDatabaseForTest(brokenDb);
+
+        final service = TimeTrackerSyncService(driveService: mockDriveService);
+        await service.ensureLoaded();
+
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString(stagedKey), isNotNull);
+        expect(prefs.getStringList(importedKey), isNotEmpty);
+        expect(prefs.getBool(migrationKey), isNull);
+
+        // Once the database works again the migration completes and the
+        // legacy keys are dropped.
+        final goodDb = await databaseFactory.openDatabase(
+          inMemoryDatabasePath,
+        );
+        DBHelper.setDatabaseForTest(goodDb);
+        await DBHelper().createSchemaForTest(goodDb);
+        addTearDown(goodDb.close);
+
+        final recovered =
+            TimeTrackerSyncService(driveService: mockDriveService);
+        await recovered.ensureLoaded();
+        expect(recovered.stagingQueue.single.fingerprint, 'fp-staged');
+        expect(prefs.getString(stagedKey), isNull);
+        expect(prefs.getBool(migrationKey), isTrue);
+      });
+    });
+
     group('backfillImportedTitles', () {
       final crew = [
         Contact(id: 'c_noe', firstName: 'Noe'),
@@ -436,6 +615,7 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
             rawComment: 'Boba – noe sammy',
           ),
         ]);
+        await pumpUntil(() => syncService.stagingQueue.isNotEmpty);
         expect(await syncService.refreshStagedCandidates(contacts: crew), 1);
         final item = syncService.stagingQueue.single;
         expect(item.summary, 'My custom title');
