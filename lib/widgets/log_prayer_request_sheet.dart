@@ -45,7 +45,8 @@ String categoryFromTag(String tag, Iterable<String> existingCategories) {
 /// Quick-capture composer for creating (or editing) a [PrayerRequest].
 ///
 /// New requests may be for several people; one separate request is created
-/// per person. Typing `#word` sets the category.
+/// per person, or a single general request when no person is selected.
+/// Typing `#word` sets the category.
 class LogPrayerRequestSheet extends StatefulWidget {
   const LogPrayerRequestSheet({
     super.key,
@@ -64,7 +65,8 @@ class LogPrayerRequestSheet extends StatefulWidget {
   /// Contact to preselect when launching the sheet. It cannot be removed.
   final Contact? initialContact;
 
-  /// Called once for each request persisted (one per person when creating).
+  /// Called once for each request persisted (one per person when creating;
+  /// a single request when no person is selected).
   final ValueChanged<PrayerRequest> onSaved;
 
   @override
@@ -221,10 +223,6 @@ class _LogPrayerRequestSheetState extends State<LogPrayerRequestSheet> {
       CrispToast.show(context, 'Write a short prayer request first.');
       return;
     }
-    if (_selectedIds.isEmpty) {
-      CrispToast.show(context, 'Choose who this request is for.');
-      return;
-    }
 
     setState(() => _isSaving = true);
     final category = _categoryController.text.trim();
@@ -242,19 +240,28 @@ class _LogPrayerRequestSheetState extends State<LogPrayerRequestSheet> {
           category: category.isEmpty ? null : category,
           reflectionNotes: notes.isEmpty ? null : notes,
         );
-        final contactIds = List.of(_selectedIds);
-        final ids = await DBHelper()
-            .prayerRequestDao
-            .createForEachContact(template, contactIds);
-        saved = [
-          for (var i = 0; i < ids.length; i++)
-            template.copyWith(id: ids[i], participantIds: [contactIds[i]]),
-        ];
+        if (_selectedIds.isEmpty) {
+          // A general prayer: one request with no contact attached.
+          saved = [
+            await DBHelper().prayerRequestDao.insertPrayerRequest(template),
+          ];
+        } else {
+          final contactIds = List.of(_selectedIds);
+          final ids = await DBHelper()
+              .prayerRequestDao
+              .createForEachContact(template, contactIds);
+          saved = [
+            for (var i = 0; i < ids.length; i++)
+              template.copyWith(id: ids[i], participantIds: [contactIds[i]]),
+          ];
+        }
       } else {
+        // The picker's selection is the source of truth, so added or
+        // removed people persist; an empty selection keeps it general.
         final updated = PrayerRequest(
           id: initial.id,
           syncId: initial.syncId,
-          participantIds: initial.participantIds,
+          participantIds: List.of(_selectedIds),
           interactionId: initial.interactionId,
           description: description,
           status: initial.status,
@@ -386,16 +393,26 @@ class _LogPrayerRequestSheetState extends State<LogPrayerRequestSheet> {
                             for (final contact in selected)
                               _PersonChip(
                                 name: prayerPersonName(contact),
-                                onRemove: _isEditing ||
-                                        _lockedIds.contains(contact.id)
+                                onRemove: _lockedIds.contains(contact.id)
                                     ? null
                                     : () => _removePerson(contact.id),
                               ),
-                            if (!_isEditing)
-                              _AddPersonChip(onTap: _openPeoplePicker),
+                            if (selected.isEmpty)
+                              const _PersonChip(name: 'General prayer'),
+                            _AddPersonChip(onTap: _openPeoplePicker),
                           ],
                         ),
-                        if (selected.length > 1 && !_isEditing) ...[
+                        if (_selectedIds.isEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            'No person selected — saves as one general '
+                            'prayer.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 12,
+                              color: colors.secondaryText,
+                            ),
+                          ),
+                        ] else if (selected.length > 1 && !_isEditing) ...[
                           const SizedBox(height: 6),
                           Text(
                             'Saves as ${selected.length} separate requests, '
