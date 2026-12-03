@@ -18,7 +18,9 @@ void main() {
         contactIds: ['c1'],
       );
 
-      final payload = await ExportService().buildFullExportPayload(
+      final payload = await ExportService(
+        readDatabase: false,
+      ).buildFullExportPayload(
         [contact],
         ['firstName'],
         prayerLists: [prayerList],

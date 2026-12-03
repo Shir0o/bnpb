@@ -33,12 +33,12 @@ class ExportField {
 
 /// Provides CSV, PDF, JSON, and encrypted archive exports for contacts.
 class ExportService {
-  ExportService._();
+  ExportService({this.readDatabase = true});
 
-  static final ExportService _instance = ExportService._();
-
-  /// Singleton accessor.
-  factory ExportService() => _instance;
+  /// Production reads the flat prayer table so general prayers export. Tests
+  /// that exercise contact-only payloads set this false instead of swallowing
+  /// a database error, which could silently omit prayers from a backup.
+  final bool readDatabase;
 
   /// All selectable fields surfaced in the export UI.
   static const List<ExportField> availableFields = [
@@ -274,14 +274,12 @@ class ExportService {
     final allPrayers = <PrayerRequest>[
       for (final contact in contacts) ...contact.prayerRequests,
     ];
-    try {
+    if (readDatabase) {
       allPrayers.addAll(
         await DBHelper().prayerRequestDao.getPrayerRequests(
               includeDeleted: true,
             ),
       );
-    } catch (_) {
-      // Export can run before the database is available in tests.
     }
     for (final prayer in allPrayers) {
       if (seenPrayerSyncIds.add(prayer.syncId)) {
@@ -298,18 +296,14 @@ class ExportService {
     }
 
     var prayedLog = <Map<String, Object?>>[];
-    if (seenPrayerSyncIds.isNotEmpty) {
-      try {
-        prayedLog = (await DBHelper().prayerRequestDao.getPrayedLogForSync())
-            .where(
-              (row) =>
-                  row['deletedAt'] == null &&
-                  seenPrayerSyncIds.contains(row['prayerRequestSyncId']),
-            )
-            .toList();
-      } catch (_) {
-        prayedLog = [];
-      }
+    if (readDatabase && seenPrayerSyncIds.isNotEmpty) {
+      prayedLog = (await DBHelper().prayerRequestDao.getPrayedLogForSync())
+          .where(
+            (row) =>
+                row['deletedAt'] == null &&
+                seenPrayerSyncIds.contains(row['prayerRequestSyncId']),
+          )
+          .toList();
     }
 
     // Get Device ID (reuse SyncCoordinator logic)

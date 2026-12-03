@@ -276,6 +276,9 @@ class _LogPrayerRequestSheetState extends State<LogPrayerRequestSheet> {
       }
 
       for (final request in saved) {
+        if (request.participantIds.isEmpty) {
+          await ReminderCoordinator().cancelPrayerRequestReminder(request);
+        }
         for (final contactId in request.participantIds) {
           final contact = _contactLookup[contactId];
           if (contact != null) {
