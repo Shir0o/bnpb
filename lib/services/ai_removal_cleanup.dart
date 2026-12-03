@@ -38,6 +38,7 @@ class AiRemovalCleanupService {
     'ai_recommendations_cache',
     'ai_recommendations_fingerprint',
     'ai_recommendations_timestamp',
+    'legacy_gemini_purged',
   ];
 
   /// Preference keys to remove by prefix: every surviving `ai.*` flag,

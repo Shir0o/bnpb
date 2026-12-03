@@ -103,6 +103,7 @@ void main() {
       'ai.provider.local.model': 'gemma-3n-e2b-int4',
       'ask_page.query_history': '[]',
       'ai_recommendations_cache': 'stale',
+      'legacy_gemini_purged': true,
       'app_theme_mode': 0,
       'recurring_log.preferences': '{}',
     });
@@ -144,6 +145,7 @@ void main() {
     );
     expect(prefs.containsKey('ask_page.query_history'), isFalse);
     expect(prefs.containsKey('ai_recommendations_cache'), isFalse);
+    expect(prefs.containsKey('legacy_gemini_purged'), isFalse);
     // Non-AI preferences survive.
     expect(prefs.containsKey('app_theme_mode'), isTrue);
     expect(prefs.containsKey('recurring_log.preferences'), isTrue);

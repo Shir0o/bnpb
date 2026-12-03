@@ -1472,6 +1472,7 @@ class _SettingsPageState extends State<SettingsPage>
         );
       }
       _load();
+      if (mounted) setState(() => _isPurging = false);
     }
   }
 
