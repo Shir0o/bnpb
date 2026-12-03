@@ -19,6 +19,23 @@ class _FakePathProvider extends PathProviderPlatform
   Future<String?> getApplicationSupportPath() async => root;
 }
 
+class _ThrowingStorage extends FlutterSecureStorage {
+  const _ThrowingStorage();
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    throw StateError('secure storage unavailable');
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -181,6 +198,14 @@ void main() {
       Directory(p.join(supportDir.path, 'ai_models')).existsSync(),
       isFalse,
     );
+  });
+
+  test('a failed sweep does not set the one-time flag', () async {
+    final service = AiRemovalCleanupService(storage: const _ThrowingStorage());
+
+    expect(await service.runIfNeeded(), isTrue);
+    // The secure-storage blocker remains, so the next launch must retry.
+    expect(await service.runIfNeeded(), isTrue);
   });
 
   test('runIfNeeded runs once, then skips until forced', () async {

@@ -56,12 +56,14 @@ class AiRemovalCleanupService {
     } catch (_) {
       // If preferences cannot be read, still attempt the best-effort sweep.
     }
-    await cleanup();
-    try {
-      await prefs?.setBool(_doneFlagKey, true);
-    } catch (_) {
-      // Best-effort: without the flag the next launch just re-runs the
-      // (idempotent) cleanup.
+    final complete = await cleanup();
+    if (complete) {
+      try {
+        await prefs?.setBool(_doneFlagKey, true);
+      } catch (_) {
+        // Best-effort: without the flag the next launch just re-runs the
+        // (idempotent) cleanup.
+      }
     }
     return true;
   }
@@ -69,14 +71,16 @@ class AiRemovalCleanupService {
   /// Explicit purge that ignores the one-time flag (used by purge-all).
   Future<void> purge() => cleanup();
 
-  /// Best-effort sweep. No individual failure is fatal.
-  Future<void> cleanup() async {
+  /// Best-effort sweep. No individual failure is fatal. Returns `false` when
+  /// any remnant could not be removed, so the one-time flag is not set and the
+  /// sweep is retried on the next launch.
+  Future<bool> cleanup() async {
+    var complete = true;
     for (final key in _secureKeys) {
       try {
         await _storage.delete(key: key);
       } catch (_) {
-        // Transient secure-storage failure; retried on next launch when
-        // the one-time flag could not be set.
+        complete = false;
       }
     }
 
@@ -91,7 +95,7 @@ class AiRemovalCleanupService {
         await prefs.remove(key);
       }
     } catch (_) {
-      // Preferences are re-swept on the next launch if this fails.
+      complete = false;
     }
 
     try {
@@ -111,8 +115,8 @@ class AiRemovalCleanupService {
         }
       }
     } catch (_) {
-      // Leftover files are inert; they are removed on a later launch when
-      // the one-time flag could not be set.
+      complete = false;
     }
+    return complete;
   }
 }
