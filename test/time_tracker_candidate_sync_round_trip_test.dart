@@ -103,6 +103,12 @@ void main() {
     expect(macRows, hasLength(1));
     // The matched contact is kept even though it is unknown locally.
     expect(macRows.single['matchedContactIds'], '["c1"]');
+    // The sender's timestamp is preserved, not replaced with the receiver's
+    // import time, so later edits still resolve correctly.
+    expect(
+      macRows.single['updatedAt'],
+      '2026-01-01T00:00:00.000Z',
+    );
 
     final macQueue = await DBHelper().candidateInteractionDao.loadQueue();
     expect(macQueue.single.fingerprint, 'fp-1');

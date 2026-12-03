@@ -331,7 +331,10 @@ class CandidateInteractionDao extends BaseDao {
         if (local == null) {
           await txn.insert(
             _table,
-            _toRow(candidate, updatedAt: now),
+            _toRow(
+              candidate,
+              updatedAt: candidate.updatedAt?.toUtc().toIso8601String() ?? now,
+            ),
             conflictAlgorithm: ConflictAlgorithm.ignore,
           );
           continue;
@@ -363,7 +366,10 @@ class CandidateInteractionDao extends BaseDao {
           _table,
           {
             'syncId': syncId,
-            ..._contentRow(candidate, updatedAt: now),
+            ..._contentRow(
+              candidate,
+              updatedAt: remoteUpdatedAt.toUtc().toIso8601String(),
+            ),
             'status': candidate.status.name,
             if (candidate.createdInteractionSyncId != null)
               'createdInteractionSyncId': candidate.createdInteractionSyncId,
