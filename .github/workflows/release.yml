@@ -270,6 +270,7 @@ jobs:
     environment: production
     env:
       TAG: ${{ github.ref_name }}
+      MACOS_TEAM_ID: 4DP58Y67SQ
     steps:
       - name: Checkout repository at tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -285,6 +286,30 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Import Developer ID certificate
+        env:
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${MACOS_CERTIFICATE_BASE64:-}" ]]; then
+            echo "::error::MACOS_CERTIFICATE_BASE64 is not set; see docs/macos-release-signing.md"
+            exit 1
+          fi
+          keychain="$RUNNER_TEMP/build.keychain-db"
+          security create-keychain -p build "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p build "$keychain"
+          echo "$MACOS_CERTIFICATE_BASE64" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" \
+            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k build "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" \
+            $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security find-identity -v -p codesigning "$keychain"
+
       - name: Derive versionCode from tag
         run: |
           set -euo pipefail
@@ -294,6 +319,31 @@ jobs:
 
       - name: Build release macOS app
         run: flutter build macos --release --no-tree-shake-icons --build-number="$VERSION_CODE"
+
+      - name: Sign macOS app (Developer ID, hardened runtime, timestamp)
+        run: tool/sign_macos_app.sh
+
+      - name: Notarize and staple macOS app
+        env:
+          APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${APPLE_ID:-}" || -z "${APPLE_APP_PASSWORD:-}" ]]; then
+            echo "::error::MACOS_NOTARY_APPLE_ID / MACOS_NOTARY_PASSWORD are not set; see docs/macos-release-signing.md"
+            exit 1
+          fi
+          app_path="build/macos/Build/Products/Release/bnpb.app"
+          ditto -c -k --keepParent "$app_path" build/bnpb-notarize.zip
+          xcrun notarytool submit build/bnpb-notarize.zip \
+            --apple-id "$APPLE_ID" \
+            --team-id "$MACOS_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" \
+            --wait
+          rm -f build/bnpb-notarize.zip
+          xcrun stapler staple "$app_path"
+          xcrun stapler validate "$app_path"
+          spctl -a -vvv -t exec "$app_path"
 
       - name: Package macOS artifacts (DMG and ZIP)
         run: |
@@ -310,6 +360,20 @@ jobs:
           rm -rf dmg_staging
           ditto -c -k --sequesterRsrc --keepParent "$app_path" "bnpb-macos.zip"
           echo "Packaged bnpb-macos.dmg and bnpb-macos.zip."
+
+      - name: Notarize and staple macOS DMG
+        env:
+          APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          xcrun notarytool submit bnpb-macos.dmg \
+            --apple-id "$APPLE_ID" \
+            --team-id "$MACOS_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" \
+            --wait
+          xcrun stapler staple bnpb-macos.dmg
+          xcrun stapler validate bnpb-macos.dmg
 
       - name: Check if macOS release artifacts are already attached (idempotency)
         id: check-existing

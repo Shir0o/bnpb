@@ -6,9 +6,17 @@
 	<true/>
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
-	<key>keychain-access-groups</key>
-	<array>
-		<string>$(AppIdentifierPrefix)com.google.GIDSignIn</string>
-	</array>
+	<!--
+		No keychain-access-groups here on purpose.
+
+		Requesting any keychain group makes macOS treat the signature as
+		invalid unless the app embeds a Developer ID provisioning profile
+		granting it; the release build then dies at exec with
+		AMFI -413 "No matching profile found" (launchd error 153) and never
+		reaches Flutter. GTMAppAuth is constructed with
+		GTMKeychainStore(itemName:) and no access group, so Google Sign-In
+		stores credentials in the app's default keychain group, which a
+		Developer ID signature already grants.
+	-->
 </dict>
 </plist>
