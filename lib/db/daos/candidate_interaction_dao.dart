@@ -267,27 +267,18 @@ class CandidateInteractionDao extends BaseDao {
   Future<void> retainQueueRows(Set<String> fingerprints) async {
     final db = await database;
     final placeholders = List.filled(_queueStatuses.length, '?').join(',');
-    if (fingerprints.isEmpty) {
-      await db.delete(
-        _table,
-        where: 'status IN ($placeholders)',
-        whereArgs: _queueStatuses,
-      );
-      return;
-    }
-
-    final fps = fingerprints.toList();
-    for (var i = 0; i < fps.length; i += 900) {
-      final end = (i + 900 < fps.length) ? i + 900 : fps.length;
-      final chunk = fps.sublist(i, end);
-      final inPlaceholders = List.filled(chunk.length, '?').join(',');
-      await db.delete(
-        _table,
-        where:
-            'fingerprint NOT IN ($inPlaceholders) AND status IN ($placeholders)',
-        whereArgs: [...chunk, ..._queueStatuses],
-      );
-    }
+    final rows = await db.query(
+      _table,
+      columns: const ['fingerprint'],
+      where: 'status IN ($placeholders)',
+      whereArgs: _queueStatuses,
+    );
+    final stale = rows
+        .map((row) => row['fingerprint'] as String)
+        .where((fingerprint) => !fingerprints.contains(fingerprint))
+        .toList();
+    if (stale.isEmpty) return;
+    await deleteQueueRows(stale);
   }
 
   /// Rows changed after [since], tombstones included, for sync export.

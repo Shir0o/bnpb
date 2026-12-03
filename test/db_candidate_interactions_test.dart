@@ -375,5 +375,25 @@ void main() {
       expect(row.single['summary'], 'Newer remote edit');
       expect(row.single['matchedContactIds'], '["c9"]');
     });
+
+    test('retainQueueRows preserves a backlog larger than 900 rows', () async {
+      final candidates = List.generate(
+        1200,
+        (i) => candidate('fp-$i',
+            occurredAt: DateTime.utc(2026, 1, 1).add(Duration(minutes: i))),
+      );
+      await dao.insertParsedCandidates(candidates);
+
+      await dao.retainQueueRows(
+        candidates.map((c) => c.fingerprint).toSet(),
+      );
+      expect(await dao.loadQueue(), hasLength(1200));
+
+      final keep = candidates.take(1100).map((c) => c.fingerprint).toSet();
+      await dao.retainQueueRows(keep);
+      final queue = await dao.loadQueue();
+      expect(queue, hasLength(1100));
+      expect(queue.map((c) => c.fingerprint), isNot(contains('fp-1100')));
+    });
   });
 }
