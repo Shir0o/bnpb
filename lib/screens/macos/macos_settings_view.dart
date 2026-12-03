@@ -40,7 +40,16 @@ import '../../widgets/export_options_sheet.dart';
 import '../../widgets/macos_modal.dart';
 import '../import_duplicate_review_page.dart';
 
-enum _SettingsTab { appearance, reminders, sync, security, ai, mcp, privacy, data }
+enum _SettingsTab {
+  appearance,
+  reminders,
+  sync,
+  security,
+  ai,
+  mcp,
+  privacy,
+  data
+}
 
 extension on _SettingsTab {
   String get label {
@@ -965,7 +974,9 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(enabled ? 'Local MCP server running.' : 'Local MCP server stopped.'),
+          content: Text(enabled
+              ? 'Local MCP server running.'
+              : 'Local MCP server stopped.'),
         ),
       );
     }

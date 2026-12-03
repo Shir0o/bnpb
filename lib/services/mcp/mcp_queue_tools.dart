@@ -212,8 +212,9 @@ class McpQueueTools {
 
   String? _nonNegativeInt(Object? value, String field) {
     if (value == null) return null;
-    if (value is! int || value < 0)
+    if (value is! int || value < 0) {
       return '$field must be a non-negative integer.';
+    }
     return null;
   }
 

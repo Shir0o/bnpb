@@ -91,7 +91,7 @@ void main() {
       'medium': 'Phone',
     });
 
-    final map = result as Map<String, Object?>;
+    final map = result;
     expect(map['ok'], true);
     final candidate = map['candidate']! as Map<String, Object?>;
     expect(candidate['status'], 'drafted');
@@ -110,23 +110,23 @@ void main() {
     await insertCandidate('fp-ok');
     await insertContact('c1');
 
-    final unknownFingerprint = (await tools.call(
+    final unknownFingerprint = await tools.call(
       'stage_candidate_resolution',
       {
         'fingerprint': 'ghost',
         'contactIds': ['c1'],
       },
-    )) as Map<String, Object?>;
+    );
     expect(unknownFingerprint['ok'], false);
     expect(unknownFingerprint['error'], 'Unknown candidate fingerprint.');
 
-    final unknownContact = (await tools.call(
+    final unknownContact = await tools.call(
       'stage_candidate_resolution',
       {
         'fingerprint': 'fp-ok',
         'contactIds': ['c1', 'ghost-contact'],
       },
-    )) as Map<String, Object?>;
+    );
     expect(unknownContact['ok'], false);
     expect(unknownContact['error'], contains('ghost-contact'));
 

@@ -96,15 +96,14 @@ void main() {
 
     await tester.tap(find.text('Copy').last);
     await tester.pump();
-    expect(clipboard, buildMcpClientConfig('http://127.0.0.1:54321/mcp', token));
+    expect(
+        clipboard, buildMcpClientConfig('http://127.0.0.1:54321/mcp', token));
 
     final parsed = jsonDecode(clipboard) as Map<String, Object?>;
     final server = ((parsed['mcpServers'] as Map)['bnpb'] as Map);
     expect(server['url'], 'http://127.0.0.1:54321/mcp');
     expect((server['headers'] as Map)['Authorization'], 'Bearer $token');
   });
-
-
 
   testWidgets('shows the external-client warning', (tester) async {
     await tester.pumpWidget(_wrap(McpSettingsPane(

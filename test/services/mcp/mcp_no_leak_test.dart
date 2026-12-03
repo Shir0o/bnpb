@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -60,8 +59,8 @@ void main() {
     tearDown(() => server.stop());
 
     Future<String> rawPost(String body, {String? auth}) async {
-      final request =
-          await HttpClient().postUrl(Uri.parse('http://127.0.0.1:${server.port}/mcp'));
+      final request = await HttpClient()
+          .postUrl(Uri.parse('http://127.0.0.1:${server.port}/mcp'));
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
       if (auth != null) {
         request.headers.set(HttpHeaders.authorizationHeader, auth);
@@ -92,8 +91,7 @@ void main() {
       expect(response, isNot(contains('.db')));
     });
 
-    test('a parse error returns -32700 without echoing the raw body',
-        () async {
+    test('a parse error returns -32700 without echoing the raw body', () async {
       final response = await rawPost(
         '{not json, "fingerprint": "fp-secret"}',
         auth: 'Bearer $token',

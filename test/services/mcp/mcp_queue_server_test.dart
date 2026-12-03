@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,10 +9,9 @@ import 'package:bnpb/services/mcp/mcp_queue_tools.dart';
 /// Minimal in-memory store for protocol and auth tests; no database.
 class _FakeStore implements McpQueueStore {
   final List<Map<String, Object?>> rows;
-  final List<Map<String, Object?>> contacts;
   final List<String> staged = [];
 
-  _FakeStore({this.rows = const [], this.contacts = const []});
+  _FakeStore({this.rows = const []});
 
   @override
   Future<Map<String, int>> queueCounts() async =>
@@ -39,7 +37,9 @@ class _FakeStore implements McpQueueStore {
     required String query,
     required int limit,
   }) async =>
-      contacts.take(limit).toList();
+      const [
+        {'id': 'c1', 'name': 'Abe', 'stage': 'Regular contact'},
+      ].take(limit).toList();
 
   @override
   Future<Map<String, Object?>> stageResolution({
@@ -73,14 +73,17 @@ void main() {
     final request = await HttpClient()
         .postUrl(Uri.parse('http://127.0.0.1:${server.port}/mcp'));
     request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-    if (auth != null)
+    if (auth != null) {
       request.headers.set(HttpHeaders.authorizationHeader, auth);
+    }
     if (host != null) request.headers.set(HttpHeaders.hostHeader, host);
     if (origin != null) request.headers.set('Origin', origin);
     request.add(utf8.encode(jsonEncode(body)));
     final response = await request.close();
     final text = await utf8.decodeStream(response);
-    if (text.isEmpty) return {'_status': response.statusCode};
+    if (text.isEmpty) {
+      return {'_status': response.statusCode};
+    }
     return {
       '_status': response.statusCode,
       ...jsonDecode(text) as Map<String, Object?>,
@@ -195,7 +198,7 @@ void main() {
       final content = result['content'] as List<Object?>;
       final text = (content.single as Map<String, Object?>)['text'] as String;
       expect(jsonDecode(text), {'pending': 1, 'drafted': 0});
-      expect((result as Map)['isError'], false);
+      expect(result['isError'], false);
     });
   });
 
