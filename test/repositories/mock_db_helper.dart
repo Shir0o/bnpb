@@ -18,6 +18,8 @@ import 'package:bnpb/db/daos/relationship_dao.dart';
 import 'package:bnpb/db/daos/prayer_list_dao.dart';
 
 class MockDBHelper implements DBHelper {
+  late final CandidateInteractionDao _candidateInteractionDao =
+      _MockCandidateInteractionDao(this);
   @override
   ContactDao get contactDao => throw UnimplementedError();
   @override
@@ -30,7 +32,7 @@ class MockDBHelper implements DBHelper {
   PrayerListDao get prayerListDao => throw UnimplementedError();
   @override
   CandidateInteractionDao get candidateInteractionDao =>
-      throw UnimplementedError();
+      _candidateInteractionDao;
 
   @override
   Future<Database> get database => throw UnimplementedError();
@@ -312,5 +314,22 @@ class MockDBHelper implements DBHelper {
     DateTime? start,
     DateTime? end,
   }) async =>
+      [];
+}
+
+/// A read-only, empty candidate DAO for widget tests that exercise Settings
+/// without a real encrypted database.
+class _MockCandidateInteractionDao extends CandidateInteractionDao {
+  _MockCandidateInteractionDao(super.dbHelper);
+
+  @override
+  Future<Set<String>> getFingerprintsByStatus(CandidateStatus status) async =>
+      {};
+
+  @override
+  Future<List<CandidateInteraction>> loadQueue() async => [];
+
+  @override
+  Future<List<CandidateInteraction>> getModifiedSince(DateTime? since) async =>
       [];
 }

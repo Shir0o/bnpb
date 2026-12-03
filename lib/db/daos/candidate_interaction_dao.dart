@@ -251,16 +251,19 @@ class CandidateInteractionDao extends BaseDao {
 
     final db = await database;
     final placeholders = List.filled(_queueStatuses.length, '?').join(',');
-    for (var i = 0; i < fps.length; i += 900) {
-      final end = (i + 900 < fps.length) ? i + 900 : fps.length;
-      final chunk = fps.sublist(i, end);
-      final inPlaceholders = List.filled(chunk.length, '?').join(',');
-      await db.delete(
-        _table,
-        where: 'fingerprint IN ($inPlaceholders) AND status IN ($placeholders)',
-        whereArgs: [...chunk, ..._queueStatuses],
-      );
-    }
+    await db.transaction((txn) async {
+      for (var i = 0; i < fps.length; i += 900) {
+        final end = (i + 900 < fps.length) ? i + 900 : fps.length;
+        final chunk = fps.sublist(i, end);
+        final inPlaceholders = List.filled(chunk.length, '?').join(',');
+        await txn.delete(
+          _table,
+          where:
+              'fingerprint IN ($inPlaceholders) AND status IN ($placeholders)',
+          whereArgs: [...chunk, ..._queueStatuses],
+        );
+      }
+    });
   }
 
   /// Drops pending/drafted rows whose fingerprint is not in [fingerprints].

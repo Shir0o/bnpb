@@ -474,13 +474,17 @@ class SyncCoordinator {
   /// candidate on one device settles it on the other.
   Future<void> _mergeTimeTrackerCandidates(List<dynamic> remoteList) async {
     if (remoteList.isEmpty) return;
-    final remoteCandidates = remoteList
-        .map(
-          (item) => CandidateInteraction.fromJson(
-            Map<String, dynamic>.from(item),
-          ),
-        )
-        .toList();
+    final remoteCandidates = <CandidateInteraction>[];
+    for (final item in remoteList) {
+      try {
+        remoteCandidates.add(
+          CandidateInteraction.fromJson(Map<String, dynamic>.from(item)),
+        );
+      } catch (e) {
+        debugPrint('Skipping malformed remote Time Tracker candidate: $e');
+      }
+    }
+    if (remoteCandidates.isEmpty) return;
     await _db.candidateInteractionDao.mergeRemoteRows(remoteCandidates);
   }
 
