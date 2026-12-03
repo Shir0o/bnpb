@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.15.0](https://github.com/Shir0o/bnpb/compare/v1.14.2...v1.15.0) (2026-12-03)
+
+
+### Features
+
+* sync Tempo review queue across devices ([#366](https://github.com/Shir0o/bnpb/issues/366)) ([f10009b](https://github.com/Shir0o/bnpb/commit/f10009b34e65cb16c3bb599ece08a20b351738a4))
+
 ## [1.14.2](https://github.com/Shir0o/bnpb/compare/v1.14.1...v1.14.2) (2026-12-01)
 
 
