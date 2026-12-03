@@ -333,7 +333,7 @@ class PrayerRequestDao extends BaseDao {
 
     if (isFetchAllActive) {
       prayerParticipantRows = await db.rawQuery('''
-        SELECT prp.contactId, pr.*
+        SELECT pr.*, prp.contactId AS ownerContactId
         FROM prayer_request_participants prp
         JOIN prayer_requests pr ON prp.prayerRequestId = pr.id
         JOIN contacts c ON prp.contactId = c.id
@@ -350,7 +350,7 @@ class PrayerRequestDao extends BaseDao {
         final placeholders = List.filled(chunk.length, '?').join(',');
 
         final rows = await db.rawQuery('''
-          SELECT prp.contactId, pr.*
+          SELECT pr.*, prp.contactId AS ownerContactId
           FROM prayer_request_participants prp
           JOIN prayer_requests pr ON prp.prayerRequestId = pr.id
           WHERE prp.contactId IN ($placeholders) AND pr.deletedAt IS NULL
@@ -367,10 +367,10 @@ class PrayerRequestDao extends BaseDao {
 
     final requestsByContact = <String, List<PrayerRequest>>{};
     for (final row in prayerParticipantRows) {
-      final cId = row['contactId'] as String;
+      final cId = row['ownerContactId'] as String;
       final prId = row['id'] as int;
       final prMap = Map<String, dynamic>.from(row);
-      prMap.remove('contactId');
+      prMap.remove('ownerContactId');
       prMap['participantIds'] = allPrayerParticipantsMap[prId] ?? [];
 
       requestsByContact

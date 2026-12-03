@@ -217,6 +217,19 @@ void main() {
     );
     final violations = await db.rawQuery('PRAGMA foreign_key_check');
     expect(violations, isEmpty);
+
+    // A NULL-contact request with a valid participant must still hydrate
+    // under that contact. The old SELECT let pr.contactId (NULL) overwrite
+    // the participant's contactId and crashed the cast.
+    final hydrated = await dbHelper.getContacts();
+    final owner = hydrated.singleWhere((c) => c.id == 'c1');
+    expect(
+      owner.prayerRequests.any((r) => r.syncId == 'pr-sync-2'),
+      isTrue,
+    );
+    final byContact =
+        await dbHelper.prayerRequestDao.getPrayerRequestsForContacts(['c1']);
+    expect(byContact['c1'], hasLength(2));
   });
 
   test('after migration a request may have a null contactId', () async {
