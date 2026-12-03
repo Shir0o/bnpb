@@ -144,52 +144,76 @@ class CandidateInteractionDao extends BaseDao {
     String? summary,
     String? medium,
   }) async {
-    final existing = await getCandidateByFingerprint(fingerprint);
-    if (existing == null || existing.occurredAt == null) {
-      throw StageResolutionException('Unknown candidate fingerprint.');
-    }
-    if (existing.status == CandidateStatus.imported ||
-        existing.status == CandidateStatus.dismissed) {
-      throw StageResolutionException(
-        'Candidate already imported or dismissed.',
-      );
-    }
     if (contactIds.isEmpty) {
       throw StageResolutionException('At least one contact id is required.');
     }
     final uniqueContactIds = contactIds.toSet().toList();
     final db = await database;
-    final placeholders = List.filled(uniqueContactIds.length, '?').join(',');
-    final knownContacts = await db.query(
-      'contacts',
-      columns: const ['id'],
-      where: 'id IN ($placeholders) AND deletedAt IS NULL',
-      whereArgs: uniqueContactIds,
-    );
-    final knownIds = knownContacts.map((row) => row['id'] as String).toSet();
-    final missing = uniqueContactIds.where((id) => !knownIds.contains(id));
-    if (missing.isNotEmpty) {
-      throw StageResolutionException(
-        'Unknown contact id(s): ${missing.join(', ')}',
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        _table,
+        where: 'fingerprint = ?',
+        whereArgs: [fingerprint],
+        limit: 1,
       );
-    }
+      if (rows.isEmpty) {
+        throw StageResolutionException('Unknown candidate fingerprint.');
+      }
+      final existing = _fromRow(rows.single);
+      if (existing.occurredAt == null ||
+          existing.status == CandidateStatus.imported ||
+          existing.status == CandidateStatus.dismissed) {
+        throw StageResolutionException(
+          'Candidate already imported or dismissed.',
+        );
+      }
 
-    final now = DateTime.now().toUtc().toIso8601String();
-    await db.update(
-      _table,
-      {
-        'status': CandidateStatus.drafted.name,
-        'selected': 1,
-        'statusChangedAt': now,
-        'updatedAt': now,
-        'matchedContactIds': jsonEncode(uniqueContactIds),
-        if (summary != null) 'summary': summary,
-        if (medium != null) 'medium': medium,
-      },
-      where: 'fingerprint = ?',
-      whereArgs: [fingerprint],
-    );
-    return (await getCandidateByFingerprint(fingerprint))!;
+      final placeholders = List.filled(uniqueContactIds.length, '?').join(',');
+      final knownContacts = await txn.query(
+        'contacts',
+        columns: const ['id'],
+        where: 'id IN ($placeholders) AND deletedAt IS NULL',
+        whereArgs: uniqueContactIds,
+      );
+      final knownIds = knownContacts.map((row) => row['id'] as String).toSet();
+      final missing = uniqueContactIds.where((id) => !knownIds.contains(id));
+      if (missing.isNotEmpty) {
+        throw StageResolutionException(
+          'Unknown contact id(s): ${missing.join(', ')}',
+        );
+      }
+
+      final now = DateTime.now().toUtc().toIso8601String();
+      final statusPlaceholders =
+          List.filled(_queueStatuses.length, '?').join(',');
+      final changed = await txn.update(
+        _table,
+        {
+          'status': CandidateStatus.drafted.name,
+          'selected': 1,
+          'statusChangedAt': now,
+          'updatedAt': now,
+          'matchedContactIds': jsonEncode(uniqueContactIds),
+          if (summary != null) 'summary': summary,
+          if (medium != null) 'medium': medium,
+        },
+        where: 'fingerprint = ? AND status IN ($statusPlaceholders)',
+        whereArgs: [fingerprint, ..._queueStatuses],
+      );
+      if (changed != 1) {
+        throw StageResolutionException(
+          'Candidate already imported or dismissed.',
+        );
+      }
+
+      final updated = await txn.query(
+        _table,
+        where: 'fingerprint = ?',
+        whereArgs: [fingerprint],
+        limit: 1,
+      );
+      return _fromRow(updated.single);
+    });
   }
 
   /// Updates the content and status of the row matching [candidate]'s

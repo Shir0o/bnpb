@@ -38,6 +38,25 @@ BNPB provides options to keep your data safe across devices:
   identity to facilitate the connection to your storage. We do not store your 
   profile information or track your Google account activity.
 
+## Local MCP server (optional, macOS)
+- **Off by default.** The local Model Context Protocol server runs only when
+  you enable it in Settings, only on this Mac, and only while the app is
+  unlocked. It binds to loopback (`127.0.0.1`) and is not reachable from the
+  local network or the internet.
+- **Authenticated.** Each installation gets a random bearer token kept in the
+  platform secure store. The server rejects missing or wrong tokens, browser
+  origins, non-loopback hosts, and oversized requests.
+- **Least privilege.** MCP clients can read the Tempo review queue and stage
+  draft resolutions. They cannot write contacts, interaction history, or
+  prayer data, and staging does not create an Interaction; you apply the
+  drafted batch in BNPB.
+- **The client is outside BNPB's boundary.** A local MCP client receives the
+  data you request and may send it to its own model provider, including a
+  cloud AI service. BNPB cannot see or control what that client does with the
+  response. The Settings warning says this before you enable the server.
+- **No content logging.** BNPB does not log MCP request bodies, bearer tokens,
+  contact data, or raw Tempo comments.
+
 ## Permissions & Notifications
 - **Notifications:** Reminders for follow-ups and prayer updates are managed by the 
   operating system's local notification service.

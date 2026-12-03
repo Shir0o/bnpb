@@ -111,17 +111,17 @@ void main() {
   });
 
   group('protocol', () {
-    test('initialize reports protocol 2024-11-05 and tool capability',
+    test('initialize reports protocol 2025-03-26 and tool capability',
         () async {
       final response = await post({
         'jsonrpc': '2.0',
         'id': 1,
         'method': 'initialize',
-        'params': {'protocolVersion': '2024-11-05'},
+        'params': {'protocolVersion': '2025-03-26'},
       });
       final result = response['result'] as Map;
       expect(response['_status'], 200);
-      expect(result['protocolVersion'], '2024-11-05');
+      expect(result['protocolVersion'], '2025-03-26');
       expect(result['serverInfo'], isA<Map<String, Object?>>());
     });
 
@@ -347,6 +347,14 @@ void main() {
       final response = await post(
         {'jsonrpc': '2.0', 'id': 1, 'method': 'ping'},
         auth: 'Bearer $token',
+      );
+      expect(response['_status'], 200);
+    });
+
+    test('bearer scheme is case-insensitive', () async {
+      final response = await post(
+        {'jsonrpc': '2.0', 'id': 1, 'method': 'ping'},
+        auth: 'bearer $token',
       );
       expect(response['_status'], 200);
     });

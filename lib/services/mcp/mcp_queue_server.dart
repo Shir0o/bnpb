@@ -7,7 +7,7 @@ import 'mcp_queue_tools.dart';
 
 /// App-hosted, loopback-only MCP HTTP server exposing the Tempo review queue.
 ///
-/// Protocol: minimal MCP `2024-11-05` over a plain HTTP JSON-RPC 2.0 endpoint.
+/// Protocol: minimal MCP `2025-03-26` over a plain HTTP JSON-RPC 2.0 endpoint.
 /// Clients POST one JSON-RPC message to `/mcp`; requests (with an id) get one
 /// JSON-RPC response; notifications (no id) get `202 Accepted` with no body.
 ///
@@ -24,7 +24,7 @@ class McpQueueServer {
   McpQueueServer({required McpQueueTools tools, required this.bearerToken})
       : _tools = tools;
 
-  static const protocolVersion = '2024-11-05';
+  static const protocolVersion = '2025-03-26';
   static const serverName = 'bnpb-local-mcp';
   static const serverVersion = '1.15.0';
   static const maxBodyBytes = 1024 * 1024;
@@ -47,12 +47,12 @@ class McpQueueServer {
 
   int? get port => _server?.port;
 
-  /// Binds to 127.0.0.1 on an ephemeral port and starts serving.
-  Future<void> start() async {
+  /// Binds to 127.0.0.1. Prefer [port] when given; otherwise an ephemeral port.
+  Future<void> start({int port = 0}) async {
     if (_server != null) return;
     final server = await HttpServer.bind(
       InternetAddress.loopbackIPv4,
-      0,
+      port,
       v6Only: false,
     );
     _stopping = false;
@@ -113,7 +113,7 @@ class McpQueueServer {
 
     final authorization =
         request.headers.value(HttpHeaders.authorizationHeader);
-    if (authorization != 'Bearer $bearerToken') {
+    if (!_isAuthorized(authorization)) {
       await _reject(request, HttpStatus.unauthorized, 'Unauthorized.');
       return;
     }
@@ -136,7 +136,13 @@ class McpQueueServer {
       bytes.add(chunk);
     }
 
-    final body = utf8.decode(bytes.takeBytes(), allowMalformed: false);
+    String body;
+    try {
+      body = utf8.decode(bytes.takeBytes(), allowMalformed: false);
+    } on FormatException {
+      await _jsonRpcError(request, null, -32700, 'Parse error.');
+      return;
+    }
     Object? message;
     try {
       message = jsonDecode(body);
@@ -220,15 +226,43 @@ class McpQueueServer {
     }
   }
 
+  bool _isAuthorized(String? header) {
+    if (header == null) return false;
+    final match = RegExp(r'^Bearer[ \t]+(.+)$', caseSensitive: false)
+        .firstMatch(header.trim());
+    if (match == null) return false;
+    return _constantTimeEquals(match.group(1)!, bearerToken);
+  }
+
+  bool _constantTimeEquals(String a, String b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
+  }
+
   bool _isAllowedHost(String host) {
     final normalized = host.trim().toLowerCase();
-    final separator = normalized.lastIndexOf(':');
-    final hostname =
-        separator > 0 ? normalized.substring(0, separator) : normalized;
-    final portPart = separator > 0 ? normalized.substring(separator + 1) : '';
-    const allowedHostnames = {'127.0.0.1', 'localhost'};
-    final allowedHostnamesWithV6 = {...allowedHostnames, '[::1]'};
-    if (!allowedHostnamesWithV6.contains(hostname)) return false;
+    String hostname;
+    var portPart = '';
+    if (normalized.startsWith('[')) {
+      final close = normalized.indexOf(']');
+      if (close < 0) return false;
+      hostname = normalized.substring(0, close + 1);
+      if (close + 1 < normalized.length) {
+        if (normalized[close + 1] != ':') return false;
+        portPart = normalized.substring(close + 2);
+      }
+    } else {
+      final separator = normalized.lastIndexOf(':');
+      hostname =
+          separator > 0 ? normalized.substring(0, separator) : normalized;
+      portPart = separator > 0 ? normalized.substring(separator + 1) : '';
+    }
+    const allowedHostnames = {'127.0.0.1', 'localhost', '[::1]'};
+    if (!allowedHostnames.contains(hostname)) return false;
     final serverPort = _server?.port;
     if (serverPort == null) return false;
     // Browsers and MCP clients always send the port for a non-default port.

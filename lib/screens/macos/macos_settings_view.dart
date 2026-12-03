@@ -965,18 +965,20 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
   }
 
   Future<void> _toggleMcp(bool enabled) async {
-    await _mcpCoordinator.setEnabled(enabled);
+    final running = await _mcpCoordinator.setEnabled(enabled);
     if (!mounted) return;
     setState(() {
-      _mcpEnabled = enabled;
+      _mcpEnabled = running;
       _mcpServerUrl = _mcpCoordinator.serverUrl;
     });
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(enabled
+          content: Text(running
               ? 'Local MCP server running.'
-              : 'Local MCP server stopped.'),
+              : enabled
+                  ? 'Local MCP server could not start.'
+                  : 'Local MCP server stopped.'),
         ),
       );
     }

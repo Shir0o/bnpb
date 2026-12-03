@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -100,6 +102,23 @@ void main() {
     expect(await coordinator.startIfEnabled(), true);
     expect(storeCount, 1);
     await coordinator.stop();
+    expect(coordinator.isRunning, false);
+  });
+
+  test('disabling while a start is waiting cannot orphan the server', () async {
+    coordinator.platformIsMacOS = true;
+    final token = Completer<String?>();
+    coordinator.tokenProviderOverride = () => token.future;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('mcp_enabled', true);
+
+    final starting = coordinator.startIfEnabled();
+    await Future<void>.delayed(Duration.zero);
+    final stopping = coordinator.stop();
+    token.complete('test-token');
+
+    expect(await starting, true);
+    await stopping;
     expect(coordinator.isRunning, false);
   });
 }
