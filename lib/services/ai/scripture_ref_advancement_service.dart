@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'local_llm_service.dart';
-import 'scripture_ref.dart';
+import '../scripture/scripture_ref.dart';
 
 /// Uses the on-device LLM to extract a scripture reference from free-form
 /// interaction notes that the regex path (see [ScriptureRef.tryAdvance])

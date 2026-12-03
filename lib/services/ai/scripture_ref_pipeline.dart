@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'scripture_ref.dart';
+import '../scripture/scripture_ref.dart';
 import 'scripture_ref_advancement_service.dart';
 
 /// Combines the regex path ([ScriptureRef.tryAdvance]) with the LLM path
