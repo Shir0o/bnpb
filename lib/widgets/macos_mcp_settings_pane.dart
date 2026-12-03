@@ -115,10 +115,10 @@ class _McpSettingsPaneState extends State<McpSettingsPane> {
         ),
         const SizedBox(height: 16),
         _card(
-          colorScheme,
+          context,
           children: [
             _row(
-              colorScheme,
+              context,
               icon: Icons.lan_outlined,
               title: 'Enable local MCP server',
               subtitle: status,
@@ -128,16 +128,16 @@ class _McpSettingsPaneState extends State<McpSettingsPane> {
                 semanticLabel: 'Enable local MCP server',
               ),
             ),
-            _divider(colorScheme),
+            _divider(context),
             _row(
-              colorScheme,
+              context,
               icon: Icons.link,
               title: 'Server URL',
               subtitle: widget.serverUrl ?? 'Not running',
             ),
-            _divider(colorScheme),
+            _divider(context),
             _row(
-              colorScheme,
+              context,
               icon: Icons.key_outlined,
               title: 'Bearer token',
               subtitle: widget.token == null
@@ -149,22 +149,22 @@ class _McpSettingsPaneState extends State<McpSettingsPane> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         _textButton(
-                          colorScheme,
+                          context,
                           _revealed ? 'Hide' : 'Reveal',
                           () => setState(() => _revealed = !_revealed),
                         ),
                         _textButton(
-                          colorScheme,
+                          context,
                           'Copy',
                           () => _copy('token', widget.token!),
                         ),
                       ],
                     ),
             ),
-            if (_copiedLabel == 'token') _copiedNote(colorScheme),
-            _divider(colorScheme),
+            if (_copiedLabel == 'token') _copiedNote(context),
+            _divider(context),
             _row(
-              colorScheme,
+              context,
               icon: Icons.inventory_2_outlined,
               title: 'Queue',
               subtitle:
@@ -174,10 +174,10 @@ class _McpSettingsPaneState extends State<McpSettingsPane> {
         ),
         const SizedBox(height: 16),
         _card(
-          colorScheme,
+          context,
           children: [
             _row(
-              colorScheme,
+              context,
               icon: Icons.copy_all_outlined,
               title: 'Client configuration',
               subtitle: clientConfig == null
@@ -186,12 +186,12 @@ class _McpSettingsPaneState extends State<McpSettingsPane> {
               trailing: clientConfig == null
                   ? null
                   : _textButton(
-                      colorScheme,
+                      context,
                       'Copy',
                       () => _copy('config', clientConfig!),
                     ),
             ),
-            if (_copiedLabel == 'config') _copiedNote(colorScheme),
+            if (_copiedLabel == 'config') _copiedNote(context),
           ],
         ),
         const SizedBox(height: 16),
