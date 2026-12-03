@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.17.0](https://github.com/Shir0o/bnpb/compare/v1.16.0...v1.17.0) (2026-12-03)
+
+
+### Features
+
+* remove in-app AI and keep the local MCP boundary ([#370](https://github.com/Shir0o/bnpb/issues/370)) ([cd2d2a4](https://github.com/Shir0o/bnpb/commit/cd2d2a43238d75d47be2a91ab7f6ebb255a86a93))
+
 ## [1.16.0](https://github.com/Shir0o/bnpb/compare/v1.15.0...v1.16.0) (2026-12-03)
 
 
