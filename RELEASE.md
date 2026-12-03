@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.16.0](https://github.com/Shir0o/bnpb/compare/v1.15.0...v1.16.0) (2026-12-03)
+
+
+### Features
+
+* local MCP server for Tempo queue review ([#368](https://github.com/Shir0o/bnpb/issues/368)) ([139d4e7](https://github.com/Shir0o/bnpb/commit/139d4e7bfe0b3d75dba94c094facf9c38dc05861))
+
 ## [1.15.0](https://github.com/Shir0o/bnpb/compare/v1.14.2...v1.15.0) (2026-12-03)
 
 
