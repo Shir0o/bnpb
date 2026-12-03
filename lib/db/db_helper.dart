@@ -27,7 +27,7 @@ import '../models/relationship.dart';
 import '../models/stage_move.dart';
 
 class DBHelper {
-  static const _dbVersion = 24;
+  static const _dbVersion = 25;
 
   static final DBHelper _instance = DBHelper._();
   static DBHelper? _testOverride;
@@ -193,7 +193,9 @@ class DBHelper {
       CREATE TABLE prayer_requests (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         syncId TEXT NOT NULL UNIQUE,
-        contactId TEXT NOT NULL,
+        -- Nullable since v25: a general prayer has no contact attached;
+        -- participantIds in prayer_request_participants stay the source of truth.
+        contactId TEXT,
         interactionId INTEGER,
         description TEXT NOT NULL,
         status TEXT NOT NULL,
@@ -695,6 +697,111 @@ class DBHelper {
       }
       await _createPrayedLog(db);
     }
+    if (oldVersion < 25) {
+      await _makePrayerContactIdNullable(db);
+    }
+  }
+
+  /// v25: `prayer_requests.contactId` becomes nullable so a request can be a
+  /// general prayer with zero contacts. SQLite cannot drop NOT NULL in place,
+  /// so the table is rebuilt. Participant rows and the prayed log are backed
+  /// up and reinserted: dropping the old table cascades away the participants
+  /// (the child table's FK targets it), and the prayed log must not be lost.
+  /// `participantIds` stay the source of truth; contactId is written null for
+  /// zero-contact rows.
+  Future<void> _makePrayerContactIdNullable(Database db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(prayer_requests)');
+    final names = columns.map((c) => c['name'] as String).toSet();
+    final contactColumn = columns.firstWhere(
+      (c) => c['name'] == 'contactId',
+      orElse: () => <String, Object?>{},
+    );
+    // Fresh installs already have the nullable column; skip the rebuild.
+    if (names.contains('contactId') && contactColumn['notnull'] != 1) {
+      return;
+    }
+
+    // Legacy rows with an empty or dangling contactId would fail the FK on
+    // the rebuilt table; the SELECT below converts them to general prayers.
+    // Participant rows get the same treatment by only copying valid ones.
+    await db.execute('''
+      CREATE TABLE prayer_requests_v25 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        syncId TEXT NOT NULL UNIQUE,
+        contactId TEXT,
+        interactionId INTEGER,
+        description TEXT NOT NULL,
+        status TEXT NOT NULL,
+        requestedAt TEXT NOT NULL,
+        answeredAt TEXT,
+        category TEXT,
+        reflectionNotes TEXT,
+        updatedAt TEXT NOT NULL DEFAULT (datetime('now')),
+        deletedAt TEXT,
+        archivedAt TEXT,
+        FOREIGN KEY(contactId) REFERENCES contacts(id) ON DELETE CASCADE,
+        FOREIGN KEY(interactionId) REFERENCES interactions(id) ON DELETE SET NULL
+      )
+    ''');
+
+    await db.execute('''
+      INSERT INTO prayer_requests_v25 (
+        id, syncId, contactId, interactionId, description, status,
+        requestedAt, answeredAt, category, reflectionNotes, updatedAt,
+        deletedAt, archivedAt
+      )
+      SELECT
+        id,
+        syncId,
+        CASE
+          WHEN contactId = ''
+            OR NOT EXISTS (SELECT 1 FROM contacts c WHERE c.id = prayer_requests.contactId)
+          THEN NULL
+          ELSE contactId
+        END,
+        CASE
+          WHEN interactionId IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM interactions i WHERE i.id = prayer_requests.interactionId)
+          THEN NULL
+          ELSE interactionId
+        END,
+        description, status,
+        requestedAt, answeredAt, category, reflectionNotes, updatedAt,
+        deletedAt, archivedAt
+      FROM prayer_requests
+    ''');
+
+    // Dropping the old table cascade-deletes the participants; copy only the
+    // rows that survive both foreign keys, then reinsert after the new table
+    // takes the old name.
+    await db.execute('''
+      CREATE TABLE prayer_request_participants_v25 AS
+      SELECT p.prayerRequestId, p.contactId
+      FROM prayer_request_participants p
+      WHERE EXISTS (SELECT 1 FROM prayer_requests r WHERE r.id = p.prayerRequestId)
+        AND EXISTS (SELECT 1 FROM contacts c WHERE c.id = p.contactId)
+    ''');
+
+    await db.execute('DROP TABLE prayer_requests');
+    await db.execute(
+      'ALTER TABLE prayer_requests_v25 RENAME TO prayer_requests',
+    );
+
+    // The old child table can still hold rows whose prayerRequestId was
+    // already dangling; DROP TABLE does not cascade those. Clear it before
+    // restoring only the valid backup rows.
+    await db.execute('DELETE FROM prayer_request_participants');
+    await db.execute('''
+      INSERT OR IGNORE INTO prayer_request_participants
+      SELECT prayerRequestId, contactId FROM prayer_request_participants_v25
+    ''');
+    await db.execute('DROP TABLE prayer_request_participants_v25');
+
+    // The old table's unique syncId index was dropped with it.
+    await db.execute(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_prayer_requests_syncId '
+      'ON prayer_requests(syncId)',
+    );
   }
 
   Future<Map<String, dynamic>> getGlobalMetadata() async {

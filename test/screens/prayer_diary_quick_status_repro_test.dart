@@ -161,6 +161,18 @@ void main() {
     expect(find.text('Reopen'), findsOneWidget);
   });
 
+  testWidgets('a general request with no contacts is labelled General prayer', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      request: _pendingRequest().copyWith(participantIds: const []),
+    );
+
+    expect(find.text('General prayer'), findsOneWidget);
+    expect(find.text('Ann Lee'), findsNothing);
+  });
+
   testWidgets('reopening an answered prayer moves it back to pending', (
     tester,
   ) async {

@@ -56,6 +56,36 @@ void main() {
       expect(map['contactId'], 'c1');
     });
 
+    test('zero-contact request writes contactId as null and round trips', () {
+      final date = DateTime(2023, 1, 1);
+      final req = PrayerRequest(
+        id: 11,
+        participantIds: const [],
+        description: 'General',
+        status: PrayerRequestStatus.pending,
+        requestedAt: date,
+      );
+      expect(req.contactId, '');
+
+      final map = req.toMap();
+      expect(map['contactId'], isNull);
+
+      final restored = PrayerRequest.fromMap(map);
+      expect(restored.participantIds, isEmpty);
+      expect(restored.description, 'General');
+    });
+
+    test('legacy map with an empty contactId reads as no participants', () {
+      final req = PrayerRequest.fromMap({
+        'contactId': '',
+        'description': 'Test',
+        'status': 'pending',
+        'requestedAt': DateTime.now().toIso8601String(),
+      });
+      expect(req.participantIds, isEmpty);
+      expect(req.contactId, '');
+    });
+
     test('handles null optional fields and legacy contactId', () {
       final req = PrayerRequest.fromMap({
         'contactId': 'c1',

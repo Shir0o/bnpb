@@ -536,12 +536,14 @@ class SyncCoordinator {
       }
     }
 
-    // A prayer request's contactId is a NOT NULL foreign key, and its
-    // participants are foreign keys too; skip references to contacts that
-    // haven't been imported locally yet instead of letting the whole batch
-    // (and every other prayer request in this file) roll back.
+    // A prayer request's contactId and its participants are foreign keys;
+    // skip references to contacts that haven't been imported locally yet
+    // instead of letting the whole batch (and every other prayer request in
+    // this file) roll back. A zero-contact (general) request has no
+    // contactId to check and imports like any other row.
     final existingContactIds = await _existingContactIds({
-      for (final p in remotePrayers) p.contactId,
+      for (final p in remotePrayers)
+        if (p.contactId.isNotEmpty) p.contactId,
       for (final p in remotePrayers) ...p.participantIds,
     });
 
@@ -549,7 +551,9 @@ class SyncCoordinator {
       final batch = txn.batch();
 
       for (final remote in remotePrayers) {
-        if (!existingContactIds.contains(remote.contactId)) {
+        final unknownContact = remote.contactId.isNotEmpty &&
+            !existingContactIds.contains(remote.contactId);
+        if (unknownContact) {
           debugPrint(
             'Skipping prayer request ${remote.syncId}: unknown contact '
             '${remote.contactId}',
@@ -611,7 +615,9 @@ class SyncCoordinator {
 
       int index = 0;
       for (final remote in remotePrayers) {
-        if (!existingContactIds.contains(remote.contactId)) continue;
+        final unknownContact = remote.contactId.isNotEmpty &&
+            !existingContactIds.contains(remote.contactId);
+        if (unknownContact) continue;
 
         final localRow = localPrayerRequests[remote.syncId];
         final validParticipantIds = remote.participantIds.where(

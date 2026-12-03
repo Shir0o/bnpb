@@ -140,8 +140,9 @@ class PrayerRequest {
   Map<String, dynamic> toMap({bool includeId = true}) {
     final map = <String, dynamic>{
       'syncId': syncId,
-      // For database migration compatibility while column still exists.
-      'contactId': contactId,
+      // Null when there are no participants: the request is a general
+      // prayer with no contact attached.
+      'contactId': participantIds.isEmpty ? null : participantIds.first,
       'interactionId': interactionId,
       'description': description,
       'status': status.name,

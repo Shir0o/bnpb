@@ -109,4 +109,63 @@ void main() {
 
     await db.close();
   });
+
+  test('insert and update a request with no participants', () async {
+    final db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+    final dbHelper = DBHelper();
+    DBHelper.setDatabaseForTest(db);
+    await dbHelper.createSchemaForTest(db);
+
+    final dao = PrayerRequestDao(dbHelper);
+    final contactId = const Uuid().v4();
+    await db.insert('contacts', {
+      'id': contactId,
+      'firstName': 'Test',
+      'updatedAt': DateTime.now().toIso8601String(),
+    });
+
+    // Insert a general (zero-contact) request.
+    final general = PrayerRequest(
+      participantIds: const [],
+      description: 'General prayer',
+      status: PrayerRequestStatus.pending,
+      requestedAt: DateTime(2026, 1, 1),
+    );
+    final saved = await dao.insertPrayerRequest(general);
+
+    final rows = await db.query('prayer_requests');
+    expect(rows, hasLength(1));
+    expect(rows.single['contactId'], isNull);
+
+    final participants = await db.query('prayer_request_participants');
+    expect(participants, isEmpty);
+
+    final loaded = await dao.getPrayerRequests();
+    expect(loaded.single.id, saved.id);
+    expect(loaded.single.participantIds, isEmpty);
+
+    // Update: attach a participant, then remove it again.
+    await dao.updatePrayerRequest(
+      saved.copyWith(participantIds: [contactId]),
+    );
+    final attached = await dao.getPrayerRequests();
+    expect(attached.single.participantIds, [contactId]);
+    expect(
+      (await db.query('prayer_requests')).single['contactId'],
+      contactId,
+    );
+
+    await dao.updatePrayerRequest(
+      saved.copyWith(participantIds: const []),
+    );
+    final detached = await dao.getPrayerRequests();
+    expect(detached.single.participantIds, isEmpty);
+    expect(
+      (await db.query('prayer_requests')).single['contactId'],
+      isNull,
+    );
+    expect(await db.query('prayer_request_participants'), isEmpty);
+
+    await db.close();
+  });
 }

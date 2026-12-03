@@ -15,6 +15,7 @@ class _FakeDao extends PrayerRequestDao {
   _FakeDao(super.dbHelper);
 
   final created = <(PrayerRequest, List<String>)>[];
+  final inserted = <PrayerRequest>[];
   Map<int, List<DateTime>> prayed = {};
 
   @override
@@ -24,6 +25,12 @@ class _FakeDao extends PrayerRequestDao {
   ) async {
     created.add((template, contactIds));
     return [for (var i = 0; i < contactIds.length; i++) 100 + i];
+  }
+
+  @override
+  Future<PrayerRequest> insertPrayerRequest(PrayerRequest request) async {
+    inserted.add(request);
+    return request.copyWith(id: 100);
   }
 
   @override
@@ -215,6 +222,144 @@ void main() {
     expect(popResult, 'created');
   });
 
+  testWidgets('saving with no person selected creates one general request', (
+    tester,
+  ) async {
+    final db = _install(_FakeDB(contacts: [_ann, _bob]));
+    final saved = <PrayerRequest>[];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              await showModalBottomSheet<String>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => LogPrayerRequestSheet(
+                  availableContacts: [_ann, _bob],
+                  onSaved: saved.add,
+                ),
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('General prayer'), findsOneWidget);
+    expect(
+      find.text('No person selected — saves as one general prayer.'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'Pray for our city #peace',
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save request'));
+    await tester.pumpAndSettle();
+
+    expect(db.dao.created, isEmpty);
+    final inserted = db.dao.inserted.single;
+    expect(inserted.description, 'Pray for our city');
+    expect(inserted.participantIds, isEmpty);
+    expect(inserted.category, 'Peace');
+    expect(saved.single.id, 100);
+    expect(saved.single.participantIds, isEmpty);
+  });
+
+  testWidgets('editing can add a person through the picker and it persists', (
+    tester,
+  ) async {
+    final db = _install(_FakeDB(contacts: [_ann, _bob]));
+    final original = _request();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              await showModalBottomSheet<String>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => LogPrayerRequestSheet(
+                  initialRequest: original,
+                  availableContacts: [_ann, _bob],
+                  onSaved: (_) {},
+                ),
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    // The picker is reachable in edit mode; Bob is not on the request yet.
+    await tester.tap(find.text('Add person'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bob Ray'));
+    await tester.pump();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bob Ray'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'Healing for Dad');
+    await tester.tap(find.byTooltip('Save request'));
+    await tester.pumpAndSettle();
+
+    final updated = db.updates.single;
+    expect(updated.id, 7);
+    expect(updated.participantIds, ['c1', 'c2']);
+  });
+
+  testWidgets('removing every person while editing saves as a general prayer', (
+    tester,
+  ) async {
+    final db = _install(_FakeDB());
+    final original = _request();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              await showModalBottomSheet<String>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => LogPrayerRequestSheet(
+                  initialRequest: original,
+                  availableContacts: [_ann],
+                  onSaved: (_) {},
+                ),
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Remove Ann Lee'));
+    await tester.pump();
+    expect(find.text('General prayer'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Save request'));
+    await tester.pumpAndSettle();
+
+    expect(db.updates.single.participantIds, isEmpty);
+  });
+
   testWidgets('editing through the sheet updates the one request', (
     tester,
   ) async {
@@ -322,6 +467,18 @@ void main() {
 
       expect(db.updates.single.description, 'Healing for Dad');
       expect(result(), isTrue);
+    });
+
+    testWidgets('a no-contact request shows General prayer and stays editable', (
+      tester,
+    ) async {
+      _install(_FakeDB());
+      await pumpDetails(tester, _request(participants: const []));
+
+      expect(find.text('General prayer'), findsOneWidget);
+      // Still editable: the text field carries the description.
+      expect(find.text('Healing for Mum'), findsOneWidget);
+      expect(find.text('Answered'), findsOneWidget);
     });
 
     testWidgets('delete asks first, then deletes and pops true', (

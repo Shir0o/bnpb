@@ -14,6 +14,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../models/contact.dart';
 import '../models/prayer_list.dart';
+import '../models/prayer_request.dart';
 import 'sync_coordinator.dart';
 import '../db/db_helper.dart';
 
@@ -32,12 +33,12 @@ class ExportField {
 
 /// Provides CSV, PDF, JSON, and encrypted archive exports for contacts.
 class ExportService {
-  ExportService._();
+  ExportService({this.readDatabase = true});
 
-  static final ExportService _instance = ExportService._();
-
-  /// Singleton accessor.
-  factory ExportService() => _instance;
+  /// Production reads the flat prayer table so general prayers export. Tests
+  /// that exercise contact-only payloads set this false instead of swallowing
+  /// a database error, which could silently omit prayers from a backup.
+  final bool readDatabase;
 
   /// All selectable fields surfaced in the export UI.
   static const List<ExportField> availableFields = [
@@ -265,35 +266,44 @@ class ExportService {
           flatRelationships.add(relationship.toMap(includeId: false));
         }
       }
+    }
 
-      for (final prayer in contact.prayerRequests) {
-        if (seenPrayerSyncIds.add(prayer.syncId)) {
-          final map = prayer.toMap();
-          // Resolve interactionSyncId if linked
-          if (prayer.interactionId != null) {
-            final syncId = globalInteractionMap[prayer.interactionId!];
-            if (syncId != null) {
-              map['interactionSyncId'] = syncId;
-            }
+    // A general prayer has no contact participants, so it cannot appear in
+    // contact.prayerRequests. Read the flat prayer table too; the contact
+    // lists stay as a fallback for callers without a database.
+    final allPrayers = <PrayerRequest>[
+      for (final contact in contacts) ...contact.prayerRequests,
+    ];
+    if (readDatabase) {
+      allPrayers.addAll(
+        await DBHelper().prayerRequestDao.getPrayerRequests(
+              includeDeleted: true,
+            ),
+      );
+    }
+    for (final prayer in allPrayers) {
+      if (seenPrayerSyncIds.add(prayer.syncId)) {
+        final map = prayer.toMap();
+        // Resolve interactionSyncId if linked
+        if (prayer.interactionId != null) {
+          final syncId = globalInteractionMap[prayer.interactionId!];
+          if (syncId != null) {
+            map['interactionSyncId'] = syncId;
           }
-          flatPrayerRequests.add(map);
         }
+        flatPrayerRequests.add(map);
       }
     }
 
     var prayedLog = <Map<String, Object?>>[];
-    if (seenPrayerSyncIds.isNotEmpty) {
-      try {
-        prayedLog = (await DBHelper().prayerRequestDao.getPrayedLogForSync())
-            .where(
-              (row) =>
-                  row['deletedAt'] == null &&
-                  seenPrayerSyncIds.contains(row['prayerRequestSyncId']),
-            )
-            .toList();
-      } catch (_) {
-        prayedLog = [];
-      }
+    if (readDatabase && seenPrayerSyncIds.isNotEmpty) {
+      prayedLog = (await DBHelper().prayerRequestDao.getPrayedLogForSync())
+          .where(
+            (row) =>
+                row['deletedAt'] == null &&
+                seenPrayerSyncIds.contains(row['prayerRequestSyncId']),
+          )
+          .toList();
     }
 
     // Get Device ID (reuse SyncCoordinator logic)

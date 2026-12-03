@@ -105,5 +105,71 @@ void main() {
       expect(imported, hasLength(1));
       expect(imported.first.description, 'Pray for healing');
     });
+
+    test(
+        'imports a zero-contact prayer request even with no contacts present',
+        () async {
+      final updatedAt = DateTime.utc(2026, 5, 1, 12);
+      final general = PrayerRequest(
+        participantIds: const [],
+        description: 'Pray for peace',
+        status: PrayerRequestStatus.pending,
+        requestedAt: DateTime.utc(2026, 5, 1, 11),
+        updatedAt: updatedAt,
+      );
+      expect(general.toMap()['contactId'], isNull);
+
+      final payload = {
+        'version': 2,
+        'deviceId': 'remote-device',
+        'timestamp': DateTime.now().toUtc().toIso8601String(),
+        'integrityCheck': 'valid',
+        'contacts': [],
+        'interactions': [],
+        'prayerRequests': [general.toMap(includeId: false)],
+        'prayerLists': [],
+        'relationships': [],
+      };
+
+      await SyncCoordinator(dbHelper).importSyncData(payload);
+
+      final imported = await dbHelper.getPrayerRequests(includeDeleted: true);
+      expect(imported, hasLength(1));
+      expect(imported.single.description, 'Pray for peace');
+      expect(imported.single.participantIds, isEmpty);
+      // The sender's updatedAt is preserved, not restamped locally.
+      expect(imported.single.updatedAt, updatedAt);
+    });
+
+    test(
+        'still skips participants that are unknown on a known prayer request',
+        () async {
+      await dbHelper.insertContact(Contact(id: 'known', firstName: 'Alice'));
+
+      final prayer = PrayerRequest(
+        participantIds: const ['known', 'unknown-contact'],
+        description: 'Pray for both',
+        status: PrayerRequestStatus.pending,
+        requestedAt: DateTime.now().toUtc(),
+      );
+
+      final payload = {
+        'version': 2,
+        'deviceId': 'remote-device',
+        'timestamp': DateTime.now().toUtc().toIso8601String(),
+        'integrityCheck': 'valid',
+        'contacts': [],
+        'interactions': [],
+        'prayerRequests': [prayer.toMap(includeId: false)],
+        'prayerLists': [],
+        'relationships': [],
+      };
+
+      await SyncCoordinator(dbHelper).importSyncData(payload);
+
+      final imported = await dbHelper.getPrayerRequests(includeDeleted: true);
+      expect(imported, hasLength(1));
+      expect(imported.single.participantIds, ['known']);
+    });
   });
 }

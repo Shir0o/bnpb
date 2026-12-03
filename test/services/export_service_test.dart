@@ -127,7 +127,7 @@ void main() {
         prayerRequests: [prayer],
       );
 
-      final service = ExportService();
+      final service = ExportService(readDatabase: false);
       final payload = await service.buildFullExportPayload(
         [contact1, contact2],
         ['firstName'],
@@ -184,7 +184,9 @@ void main() {
             prayerRequests: [prayerRequest],
           );
 
-          final payload = await ExportService().buildFullExportPayload([
+          final payload = await ExportService(
+            readDatabase: false,
+          ).buildFullExportPayload([
             contact1,
             contact2,
           ], []);
@@ -206,7 +208,9 @@ void main() {
           contactIds: ['c1'],
         );
 
-        final payload = await ExportService().buildFullExportPayload(
+        final payload = await ExportService(
+          readDatabase: false,
+        ).buildFullExportPayload(
           [contact],
           ['firstName'],
           prayerLists: [prayerList],

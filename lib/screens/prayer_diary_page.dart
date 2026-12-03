@@ -113,17 +113,6 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
   }
 
   Future<void> _openLogPrayerRequestSheet() async {
-    if (_contacts.isEmpty) {
-      if (!mounted) {
-        return;
-      }
-      CrispToast.show(
-        context,
-        'Add a contact before logging a prayer request.',
-      );
-      return;
-    }
-
     bool didSave = false;
     final result = await showModalBottomSheet<String>(
       context: context,
@@ -439,6 +428,10 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
   }
 
   String _namesFor(PrayerRequest request) {
+    if (request.participantIds.isEmpty) {
+      // A general prayer is not attached to any contact.
+      return 'General prayer';
+    }
     final names = request.participantIds
         .map(_displayNameForContact)
         .whereType<String>()
