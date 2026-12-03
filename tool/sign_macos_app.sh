@@ -25,7 +25,36 @@ echo "Signing $APP"
 echo "  identity:     $IDENTITY"
 echo "  entitlements: $ENTITLEMENTS"
 
-codesign --force --deep --options runtime --timestamp \
+FRAMEWORKS_DIR="$APP/Contents/Frameworks"
+
+if [[ -d "$FRAMEWORKS_DIR" ]]; then
+  while IFS= read -r -d '' dylib; do
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$dylib"
+  done < <(find "$FRAMEWORKS_DIR" -maxdepth 1 -type f -name '*.dylib' -print0)
+
+  SPARKLE_FW="$FRAMEWORKS_DIR/Sparkle.framework"
+  if [[ -d "$SPARKLE_FW" ]]; then
+    for nested in \
+      "$SPARKLE_FW/Versions/B/XPCServices/Installer.xpc" \
+      "$SPARKLE_FW/Versions/B/XPCServices/Downloader.xpc" \
+      "$SPARKLE_FW/Versions/B/Autoupdate" \
+      "$SPARKLE_FW/Versions/B/Updater.app"; do
+      if [[ -e "$nested" ]]; then
+        codesign --force --options runtime --timestamp --sign "$IDENTITY" "$nested"
+      fi
+    done
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$SPARKLE_FW"
+  fi
+
+  while IFS= read -r -d '' fw; do
+    if [[ "$(basename "$fw")" == "Sparkle.framework" ]]; then
+      continue
+    fi
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$fw"
+  done < <(find "$FRAMEWORKS_DIR" -maxdepth 1 -type d -name '*.framework' -print0)
+fi
+
+codesign --force --options runtime --timestamp \
   --sign "$IDENTITY" \
   --entitlements "$ENTITLEMENTS" \
   "$APP"

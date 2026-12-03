@@ -28,6 +28,12 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>SUFeedURL</key>
+	<string>https://github.com/Shir0o/bnpb/releases/latest/download/appcast.xml</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUPublicEDKey</key>
+	<string>zPsQl81HgJvD4dH/Rs1lzGgyaGf9FvP4C0MgDAhK1r8=</string>
 	<key>GIDClientID</key>
 	<string>228185988095-9soj0hn2t78nnfbe1bt5amt54tjtnap2.apps.googleusercontent.com</string>
 	<key>CFBundleURLTypes</key>

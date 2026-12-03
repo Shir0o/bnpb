@@ -142,16 +142,19 @@ class ReminderService {
     }
   }
 
+  @visibleForTesting
+  Future<void> configureLocalTimeZoneForTest() => _configureLocalTimeZone();
+
   Future<void> _configureLocalTimeZone() async {
     if (_timeZoneInitialized) {
       return;
     }
     tzdata.initializeTimeZones();
     try {
-      final name = await FlutterTimezone.getLocalTimezone();
-      tz.setLocalLocation(tz.getLocation(name.toString()));
+      final timezoneInfo = await FlutterTimezone.getLocalTimezone();
+      tz.setLocalLocation(tz.getLocation(timezoneInfo.identifier));
     } catch (_) {
-      tz.setLocalLocation(tz.getLocation('UTC'));
+      tz.setLocalLocation(tz.UTC);
     }
     _timeZoneInitialized = true;
   }
