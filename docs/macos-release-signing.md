@@ -42,8 +42,23 @@ production), because the macOS job runs there:
 | `MACOS_CERTIFICATE_PASSWORD` | Password chosen when exporting that `.p12` |
 | `MACOS_NOTARY_APPLE_ID` | Apple ID email used for notarization |
 | `MACOS_NOTARY_PASSWORD` | App-specific password for that Apple ID |
+| `SPARKLE_PRIVATE_KEY` | EdDSA private key exported by Sparkle's `generate_keys -x` for signing `appcast.xml` enclosures |
 
 The team ID (`4DP58Y67SQ`) is hardcoded in the workflow as `MACOS_TEAM_ID`.
+
+### Sparkle 2 EdDSA key setup
+
+Sparkle 2 verifies update archives using an EdDSA (ed25519) key pair:
+- The public key is committed in `macos/Runner/Info.plist` as `SUPublicEDKey`, alongside `SUFeedURL` (`https://github.com/Shir0o/bnpb/releases/latest/download/appcast.xml`).
+- The private key is stored in `SPARKLE_PRIVATE_KEY` on the `production` GitHub environment.
+- To inspect the public key or export the private key from your login Keychain (after `pod install` in `macos/`):
+
+```bash
+macos/Pods/Sparkle/bin/generate_keys
+macos/Pods/Sparkle/bin/generate_keys -x /tmp/sparkle.key
+gh secret set SPARKLE_PRIVATE_KEY --env production < /tmp/sparkle.key
+rm -f /tmp/sparkle.key
+```
 
 ### Exporting the certificate
 
@@ -65,8 +80,10 @@ Apple ID password itself.
 
 1. imports the certificate into a throwaway keychain,
 2. builds with `flutter build macos --release`,
-3. runs `tool/sign_macos_app.sh`, which re-signs the bundle with the Developer
-   ID identity, hardened runtime, a secure timestamp, and
+3. runs `tool/sign_macos_app.sh`, which signs embedded dylibs, Sparkle's nested
+   XPC services / `Autoupdate` / `Updater.app` / `Sparkle.framework`, and other
+   frameworks inside-out (without `--deep`, so the app's entitlements are not
+   applied to Sparkle's helpers) before signing the outer `.app` bundle with
    `macos/Runner/Release.entitlements`,
 4. notarizes the app, staples the ticket, and gates on
    `spctl -a -t exec` saying `accepted`,

@@ -375,6 +375,17 @@ jobs:
           xcrun stapler staple bnpb-macos.dmg
           xcrun stapler validate bnpb-macos.dmg
 
+      - name: Generate Sparkle appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SPARKLE_PRIVATE_KEY:-}" ]]; then
+            echo "::error::SPARKLE_PRIVATE_KEY is not set; see docs/macos-release-signing.md"
+            exit 1
+          fi
+          tool/generate_appcast.sh
+
       - name: Check if macOS release artifacts are already attached (idempotency)
         id: check-existing
         env:
@@ -391,7 +402,12 @@ jobs:
             --json assets \
             --jq '.assets[] | select(.name == "bnpb-macos.zip") | .name' \
             2>/dev/null || echo "")
-          if [ -n "$existing_dmg" ] && [ -n "$existing_zip" ]; then
+          existing_appcast=$(gh release view "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --json assets \
+            --jq '.assets[] | select(.name == "appcast.xml") | .name' \
+            2>/dev/null || echo "")
+          if [ -n "$existing_dmg" ] && [ -n "$existing_zip" ] && [ -n "$existing_appcast" ]; then
             echo "skip_attach=true" >> "$GITHUB_OUTPUT"
             echo "macOS release artifacts already attached; skipping re-upload."
           else
@@ -409,3 +425,4 @@ jobs:
           files: |
             bnpb-macos.dmg
             bnpb-macos.zip
+            appcast.xml
