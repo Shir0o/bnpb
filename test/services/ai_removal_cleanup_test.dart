@@ -70,9 +70,9 @@ void main() {
   test('deletes provider keys, ai.* prefs, model dir and vector index',
       () async {
     final storage = const FlutterSecureStorage();
-    await storage.write(key: 'gemini_api_key_v2', value: 'AIza-secret');
+    await storage.write(key: 'gemini_api_key_v2', value: 'gemini-secret');
     await storage.write(key: 'gemini_api_key', value: 'legacy-secret');
-    await storage.write(key: 'anthropic_api_key', value: 'sk-ant-secret');
+    await storage.write(key: 'anthropic_api_key', value: 'anthropic-secret');
     await storage.write(key: 'ai.huggingface_token', value: 'hf-secret');
     await storage.write(key: 'mcp_bearer_token', value: 'keep-me');
     await storage.write(key: 'db_encryption_key', value: 'keep-me-too');

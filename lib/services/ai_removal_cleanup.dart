@@ -49,11 +49,16 @@ class AiRemovalCleanupService {
   /// Runs the cleanup once per install. Returns `true` when the cleanup
   /// actually ran. Later launches skip straight past it.
   Future<bool> runIfNeeded() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(_doneFlagKey) ?? false) return false;
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_doneFlagKey) ?? false) return false;
+    } catch (_) {
+      // If preferences cannot be read, still attempt the best-effort sweep.
+    }
     await cleanup();
     try {
-      await prefs.setBool(_doneFlagKey, true);
+      await prefs?.setBool(_doneFlagKey, true);
     } catch (_) {
       // Best-effort: without the flag the next launch just re-runs the
       // (idempotent) cleanup.
@@ -79,7 +84,8 @@ class AiRemovalCleanupService {
       final prefs = await SharedPreferences.getInstance();
       final doomed = prefs
           .getKeys()
-          .where((key) => key.startsWith(_prefPrefix) || _prefKeys.contains(key))
+          .where(
+              (key) => key.startsWith(_prefPrefix) || _prefKeys.contains(key))
           .toList();
       for (final key in doomed) {
         await prefs.remove(key);
