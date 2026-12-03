@@ -1,4 +1,4 @@
-import 'package:bnpb/services/ai/scripture_ref.dart';
+import 'package:bnpb/services/scripture/scripture_ref.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

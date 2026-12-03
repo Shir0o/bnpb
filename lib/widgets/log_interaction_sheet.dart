@@ -6,9 +6,6 @@ import '../db/db_helper.dart';
 import '../models/contact.dart';
 import '../models/interaction.dart';
 import '../services/backup_service.dart';
-import '../services/ai/ai_services.dart';
-import 'ai/follow_up_suggestion_sheet.dart';
-import 'ai/tag_suggestion_sheet.dart';
 import 'contact_selection_sheet.dart';
 import 'contact_avatar.dart';
 import 'crisp_switch.dart';
@@ -64,8 +61,6 @@ class _LogInteractionSheetState extends State<LogInteractionSheet> {
   bool _formWasSubmitted = false;
   bool _isSavingInteraction = false;
   bool _occurredAtManuallyChanged = false;
-  bool _aiAvailable = false;
-  bool _isSuggestingTags = false;
   List<Contact> _availableContacts = [];
   Map<String, Contact> _contactLookup = {};
   Set<String> _selectedParticipantIds = {};
@@ -303,60 +298,6 @@ class _LogInteractionSheetState extends State<LogInteractionSheet> {
     _durationController.addListener(_updateSaveEnabled);
     _durationController.addListener(_updateOccurredAtFromDuration);
     _isSaveEnabled = _calculateSaveEnabled();
-    _checkAiAvailability();
-  }
-
-  Future<void> _checkAiAvailability() async {
-    final ready = await AiServices().isReady();
-    if (!mounted) return;
-    if (ready != _aiAvailable) {
-      setState(() => _aiAvailable = ready);
-    }
-  }
-
-  // Tokens like "#new_job" already present in the notes field, so we don't
-  // re-suggest them.
-  Set<String> _existingTagsInNotes() {
-    final matches = RegExp(r'#([a-z0-9_]+)')
-        .allMatches(_notesController.text.toLowerCase());
-    return {for (final m in matches) m.group(1)!};
-  }
-
-  Future<void> _suggestTags() async {
-    if (_isSuggestingTags) return;
-    final source = [
-      _summaryController.text.trim(),
-      _notesController.text.trim(),
-    ].where((s) => s.isNotEmpty).join('\n');
-    if (source.isEmpty) {
-      CrispToast.show(context, 'Add a summary or note first.');
-      return;
-    }
-    setState(() => _isSuggestingTags = true);
-    try {
-      final accepted = await TagSuggestionSheet.maybeShow(
-        context,
-        noteText: source,
-        existingTags: _existingTagsInNotes(),
-      );
-      if (!mounted) return;
-      if (accepted != null && accepted.isNotEmpty) {
-        final tokens = accepted.map((t) => '#$t').join(' ');
-        final current = _notesController.text;
-        final separator = current.isEmpty
-            ? ''
-            : current.endsWith('\n')
-                ? ''
-                : '\n';
-        _notesController.text = '$current$separator$tokens';
-        _updateSaveEnabled();
-      }
-    } catch (error) {
-      if (!mounted) return;
-      CrispToast.show(context, 'Could not suggest tags: $error');
-    } finally {
-      if (mounted) setState(() => _isSuggestingTags = false);
-    }
   }
 
   @override
@@ -611,23 +552,6 @@ class _LogInteractionSheetState extends State<LogInteractionSheet> {
         isEditing ? 'Interaction updated' : 'Interaction logged',
       );
 
-      if (!isEditing && mounted) {
-        await FollowUpSuggestionSheet.maybeShow(
-          context,
-          contact: widget.contact,
-          interaction: savedInteraction,
-          onInteractionUpdated: (updated) {
-            final list = List<Interaction>.from(committedInteractions);
-            final idx = list.indexWhere((i) => i.id == updated.id);
-            if (idx >= 0) {
-              list[idx] = updated;
-              list.sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
-              widget.onInteractionsUpdated?.call(list);
-            }
-          },
-        );
-      }
-
       if (mounted) {
         Navigator.of(context).pop(savedInteraction);
       }
@@ -806,15 +730,6 @@ class _LogInteractionSheetState extends State<LogInteractionSheet> {
                       border: OutlineInputBorder(),
                     ),
                   ),
-                  if (_aiAvailable)
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        onPressed: _isSuggestingTags ? null : _suggestTags,
-                        icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                        label: const Text('Suggest tags'),
-                      ),
-                    ),
                   const SizedBox(height: 12),
                   Text('Occurred at', style: theme.textTheme.labelLarge),
                   const SizedBox(height: 8),

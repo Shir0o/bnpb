@@ -2,7 +2,7 @@
 
 Amend ADR-0005 to tokenize contact names after markers, detect candidate collisions against hand-logged interactions, default commentless or duplicate records to unselected, and provide opt-in on-demand AI resolution for ambiguous records.
 
-- Status: accepted
+- Status: accepted; the on-demand AI resolution decision (item 4) is superseded — in-app AI was removed, and duplicate review is deterministic.
 - Date: 2026-09-19
 
 ## Context

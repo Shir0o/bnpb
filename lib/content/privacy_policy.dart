@@ -2,7 +2,7 @@
 const String kPrivacyPolicyText = '''
 BNPB Privacy Policy & Personal Usage Guidelines
 
-Last updated: February 2026
+Last updated: December 2026
 
 Overview
 BNPB is designed with a "local-first" philosophy. Your contact insights, 
@@ -36,24 +36,21 @@ BNPB provides options to keep your data safe across devices:
   identity to facilitate the connection to your storage. We do not store your 
   profile information or track your Google account activity.
 
-On-device AI features (opt-in)
-• AI suggestions: When the "AI features" toggle in Settings is enabled, BNPB
-  downloads a Gemma language model and runs inference on your device. Prompts
-  and responses never leave the device. The follow-up suggestion path sends
-  only the just-saved interaction's fields to the model. The interaction
-  summary card and the outreach "Suggest opener" feature feed a wider slice
-  — the focal contact's last 5–10 interactions plus active prayer requests
-  — to generate their output. No participant ids, no other-contact names,
-  and no data from contacts other than the one being viewed are included in
-  any AI prompt.
-• Ask search (semantic): When you download the Gecko embedder from AI
-  Settings, BNPB builds a local vector index of your interactions and
-  prayer requests so the search bar's "Ask" toggle can answer
-  intent-shaped questions. The embedder runs entirely on this device and
-  the vector index is stored next to the encrypted database in the app's
-  private support directory. Queries are embedded on device; no text is
-  sent to a server. The index is cleared automatically on import and can
-  be removed any time by deleting the embedder from AI Settings.
+Deterministic features (no AI)
+• BNPB contains no in-app AI. Recurring routines, follow-up
+  recommendations, and scripture-reference parsing are computed
+  deterministically on your device from your Interaction history with
+  plain rules and regular expressions — no language model, no
+  embeddings, no network service.
+• Local MCP server (optional, macOS): When you enable the local MCP
+  server in Settings, a user-chosen external MCP client on this Mac can
+  read the Tempo review queue and stage draft resolutions. The server
+  binds to loopback (127.0.0.1) with a per-install token kept in the
+  device key store, runs only while the app is unlocked, and cannot
+  write contacts, interaction history, or prayer data. The client is
+  outside BNPB's boundary: it receives the data you request and may
+  send it to its own model provider, including a cloud AI service. BNPB
+  cannot see or control what that client does with the response.
 
 Permissions & Notifications
 • Notifications: Reminders for follow-ups and prayer updates are managed by the 
@@ -73,8 +70,10 @@ Exports
 
 Deletion & retention
 • The “Securely purge all data” action in Settings overwrites the encrypted 
-  database, removes local backups, clears encryption keys, and cancels all 
-  scheduled notifications.
+  database, removes local backups, clears encryption keys, removes any 
+  leftovers from the removed in-app AI features (provider keys, ai.* 
+  preferences, downloaded model files, and the vector index), and cancels 
+  all scheduled notifications.
 • Deleting a contact removes all associated history and reminders from the 
   local database immediately.
 

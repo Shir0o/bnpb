@@ -14,7 +14,6 @@ void main() {
         'lib/screens/settings_page.dart',
         'lib/screens/prayer_diary_page.dart',
         'lib/screens/add_family_page.dart',
-        'lib/screens/ai_settings_page.dart',
         'lib/widgets/relationship_dialog.dart',
         'lib/widgets/people_card.dart',
       ];

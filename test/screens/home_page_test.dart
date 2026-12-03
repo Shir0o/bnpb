@@ -15,12 +15,10 @@ import 'package:bnpb/services/google_drive_service.dart';
 import 'package:bnpb/services/reminder_service.dart';
 import 'package:bnpb/services/security_service.dart';
 import 'package:bnpb/services/contact_service.dart';
-import 'package:bnpb/services/ai/ai_services.dart';
 import 'package:bnpb/widgets/log_interaction_sheet.dart';
 import 'package:uuid/uuid.dart';
 
 import '../repositories/mock_db_helper.dart';
-import '../services/ai/_fake_pipeline_llm.dart';
 
 class MockGoogleDriveService extends Mock implements GoogleDriveService {}
 
@@ -120,7 +118,6 @@ void main() {
 
   tearDown(() {
     ContactService().clearCache();
-    AiServices().debugOverride();
     GoogleDriveService.resetTestOverride();
     ReminderService.resetTestOverride();
     SecurityService.resetTestOverride();
@@ -313,58 +310,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Psa. 121\u2013122'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'HomePage falls back to AI for free-form scripture notes when AI is enabled',
-    (WidgetTester tester) async {
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
-      final contactId = const Uuid().v4();
-      final key = '$contactId@@bible reading@@in person';
-
-      SharedPreferences.setMockInitialValues({
-        'ai.features.enabled': true,
-        'ai.features.scripture_ref_advancement': true,
-        'recurring_log.preferences': jsonEncode({
-          key: {'confirmed': true},
-        }),
-      });
-      AiServices().debugOverride(
-        llm: FakePipelineLlm('{"book":"Psa","start":117,"end":117}'),
-      );
-
-      Interaction reading(DateTime date) {
-        return Interaction(
-          id: date.day,
-          participantIds: [contactId],
-          occurredAt: date,
-          summary: 'Bible reading',
-          medium: 'In person',
-          durationMinutes: 30,
-          notes: 'Read psalm one-seventeen together',
-        );
-      }
-
-      final contact = Contact(
-        id: contactId,
-        firstName: 'Joanna',
-        lastName: 'Park',
-        updatedAt: now,
-        interactions: [
-          reading(today.subtract(const Duration(days: 21))),
-          reading(today.subtract(const Duration(days: 14))),
-          reading(today.subtract(const Duration(days: 7))),
-        ],
-      );
-      fakeDbHelper.contacts.add(contact);
-
-      await tester.pumpWidget(const MaterialApp(home: HomePage()));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Ready to log'), findsOneWidget);
-      expect(find.text('Psa. 118'), findsOneWidget);
     },
   );
 

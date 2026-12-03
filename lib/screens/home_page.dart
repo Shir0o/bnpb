@@ -27,9 +27,6 @@ import '../widgets/home_page_skeleton.dart';
 import '../widgets/people_card.dart';
 import '../widgets/recommendations_skeleton.dart';
 import '../widgets/skeleton_loader.dart';
-import '../services/ai/ai_services.dart';
-import '../services/ai/ai_feature_gate.dart';
-import '../services/ai/scripture_ref_advancement_service.dart';
 import '../models/recurring_log_pattern.dart';
 import '../services/recurring_log_pattern_service.dart';
 import '../services/recurring_log_preferences.dart';
@@ -149,7 +146,6 @@ class _HomePageState extends State<HomePage>
       TimeTrackerSyncService();
   bool _isRefreshingRecommendations = false;
   Map<String, ContactMatch> _activeMatches = {};
-  String _aiLabel = 'on-device';
   PeriodReviewData? _reviewData;
   final Set<String> _expandedLocations = <String>{};
 
@@ -311,7 +307,6 @@ class _HomePageState extends State<HomePage>
         await Future.wait([
           _loadPrayerInsights(),
           _loadRecommendations(),
-          _checkAiStatus(),
           _loadReviewData(),
         ]);
       })(),
@@ -342,25 +337,6 @@ class _HomePageState extends State<HomePage>
       if (mounted && forceRefresh) {
         setState(() => _isRefreshingRecommendations = false);
       }
-    }
-  }
-
-  Future<void> _checkAiStatus() async {
-    final gate = AiFeatureGate();
-    final enabled = await gate.isEnabled();
-    if (!enabled) {
-      if (mounted) {
-        setState(() {
-          _aiLabel = 'on-device';
-        });
-      }
-      return;
-    }
-    final backend = await gate.backend();
-    if (mounted) {
-      setState(() {
-        _aiLabel = backend == AiBackend.cloud ? 'cloud' : 'on-device';
-      });
     }
   }
 
@@ -557,50 +533,6 @@ class _HomePageState extends State<HomePage>
           ? null
           : result.pendingConfirmations.first;
     });
-
-    await _enrichScriptureSuggestions(preferences);
-  }
-
-  Future<void> _enrichScriptureSuggestions(
-    RecurringLogPreferences preferences,
-  ) async {
-    final enabled = await AiFeatureGate().isScriptureRefAdvancementEnabled();
-    if (enabled == false) return;
-    final ready = await AiServices().isReady();
-    if (ready == false) return;
-
-    final service = ScriptureRefAdvancementService(AiServices().llm);
-    var changed = false;
-
-    for (var i = 0; i < _readyToLogItemsCache.length; i++) {
-      final cached = _readyToLogItemsCache[i];
-      if (cached.pill != null) continue;
-      if (cached.pattern.usesScripturePayload == false) continue;
-
-      final text =
-          cached.latestInteraction.notes ?? cached.latestInteraction.summary;
-      if (text.trim().isEmpty) continue;
-
-      try {
-        final current =
-            await service.extract(text).timeout(const Duration(seconds: 3));
-        if (current == null) continue;
-        final preference = preferences.preferenceFor(cached.pattern.key);
-        final span = preference.spanOverride ?? cached.pattern.inferredSpan;
-        final passage = current.nextPassage(chapters: span);
-        if (passage == null) continue;
-        _readyToLogItemsCache[i] = cached.copyWith(
-          pill: passage.display,
-          prefillNotes: passage.display,
-        );
-        changed = true;
-        if (mounted) setState(() {});
-      } catch (_) {
-        // Best-effort enrichment; the tile remains hidden.
-      }
-    }
-
-    if (changed && mounted) setState(() {});
   }
 
   Future<void> _confirmRoutine(PendingRoutine pending) async {
@@ -1196,18 +1128,6 @@ class _HomePageState extends State<HomePage>
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          _aiLabel,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF7D8A82),
-                            fontWeight: FontWeight.w600,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
                       const SizedBox(width: 4),
                       if (_isRefreshingRecommendations)
                         const SizedBox(
@@ -1541,11 +1461,10 @@ class _HomePageState extends State<HomePage>
 
       if (confirmed != true) return;
 
-      final aiEnabled = await AiServices().gate.isEnabled();
       final count = await _showLoading(
         () => ImportService().importJsonExport(
           File(filePath),
-          onDuplicatesFound: aiEnabled ? _reviewDuplicates : null,
+          onDuplicatesFound: _reviewDuplicates,
         ),
         'Importing contacts...\nThis may take a while...',
       );

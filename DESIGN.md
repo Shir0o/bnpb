@@ -110,7 +110,7 @@ The aesthetic marries botanical emerald greens and warm sage linen tints with cr
 **Key Characteristics:**
 - **Calm Botanical Contrast**: Deep Forest Emerald (`#0D7A4F` / `#22A36D`) accents set against crisp chalk (`#FFFFFF`), sage linen (`#F1F5F2`), or dark slate (`#151A17`) surfaces.
 - **Tactile Precision**: Mechanical-feeling toggle switches (`CrispSwitch`), pill-shaped chips, and 13–16px rounded containers that feel permanent and deliberate.
-- **High-Contrast Focal Surfaces**: Fixed dark cards (`#0F1512` / `#0C1712`) reserved exclusively for AI recommendations, on-device semantic search, and key metrics.
+- **High-Contrast Focal Surfaces**: Fixed dark cards (`#0F1512` / `#0C1712`) reserved exclusively for follow-up recommendations and key metrics.
 - **Hairline Containment**: Pure flat tonal layering where 1px borders (`#E6EBE7` / `#2B332D`) organize dense information without visual noise.
 
 ## Colors
@@ -137,12 +137,12 @@ The palette is anchored by deep botanical greens, soft natural paper tints, terr
 - **Deep Ink Text** (`#0F1512` light / `#E9EFEB` dark): High-contrast primary reading text.
 - **Secondary Slate Text** (`#57635C` light / `#9AA79F` dark): Secondary labels, timestamps, and metadata.
 - **Muted Sage Outline** (`#8A988F` light / `#8B988F` dark): Unselected navigation icons and placeholder strokes.
-- **AI Card Background** (`#0F1512` light / `#0C1712` dark): Theme-static near-black container used for on-device AI search, ask input, and top analytics highlights.
+- **Focal Card Background** (`#0F1512` light / `#0C1712` dark): Theme-static near-black container (`aiCardBg`) used for follow-up recommendation cards and top analytics highlights.
 
 ### Named Rules
 **The Rarity of Emerald Rule.** Primary emerald is an intentional beacon. It is reserved for active states, key interactive commitments, and focused confirmation buttons. Less than 8% of any screen surface is emerald.
 
-**The Sanctuary Card Rule.** The fixed dark container (`#0F1512` / `#0C1712`) is strictly reserved for AI synthesis, semantic search ("Ask"), and top-level insight banners. It must never be repurposed as a general card background.
+**The Sanctuary Card Rule.** The fixed dark container (`#0F1512` / `#0C1712`) is strictly reserved for deterministic recommendation cards and top-level insight banners. It must never be repurposed as a general card background.
 
 ## Typography
 
@@ -168,7 +168,7 @@ BNPB adapts gracefully between an expansive multi-column desktop workstation and
 
 ### Desktop Layout Model (macOS / Desktop)
 - **Window Frame**: Minimum window dimensions 1180px × 760px with transparent native title bar and functional traffic lights offset by 52px.
-- **Persistent Sidebar**: Fixed 242px width on the left, containing brand header, primary navigation links (Contacts, Analytics, Prayer, Ask, Add Contact, Settings), pinned follow-up AI cards, and theme switcher.
+- **Persistent Sidebar**: Fixed 242px width on the left, containing brand header, primary navigation links (Contacts, Analytics, Prayer, Add Contact, Settings), pinned follow-up recommendation cards, and theme switcher.
 - **Content Area**: Fluid multi-pane master-detail workflows:
   - *Prayer Diary*: 2-column split (chronological prayer logs on the left; active prayer list and urgent requests on the right).
   - *Contacts*: Instant search and filter bar at the top, scrollable master list, and side-by-side or modal detail inspector.
@@ -255,7 +255,7 @@ The form language is disciplined and cohesive, with radii mapped strictly to com
 ### Do:
 - **Do** reference semantic `Theme.of(context).colorScheme` roles (`primary`, `surface`, `cardBorder`, `hairline`) rather than hardcoding hex codes.
 - **Do** keep cards and dialogs flat (0 elevation) with 1px border containment.
-- **Do** preserve the fixed dark container (`aiCardBg`) for AI recommendations and search prompts across both light and dark themes.
+- **Do** preserve the fixed dark container (`aiCardBg`) for recommendation and insight cards across both light and dark themes.
 - **Do** use `CrispSwitch` for all settings toggles and `CrispToast` for snack/status notifications.
 - **Do** maintain responsive layout parity between mobile bottom sheets and desktop side-by-side split views.
 

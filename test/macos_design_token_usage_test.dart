@@ -12,7 +12,6 @@ void main() {
       'lib/screens/macos/macos_settings_view.dart',
       'lib/screens/macos/prayer_diary_entry.dart',
       'lib/screens/macos/macos_analytics_view.dart',
-      'lib/screens/macos/macos_ask_view.dart',
       'lib/screens/macos/macos_add_view.dart',
     ];
     // `white` is intentionally not disallowed here: the design hardcodes
@@ -62,7 +61,6 @@ void main() {
       'lib/screens/macos/macos_settings_view.dart',
       'lib/screens/macos/prayer_diary_entry.dart',
       'lib/screens/macos/macos_analytics_view.dart',
-      'lib/screens/macos/macos_ask_view.dart',
       'lib/screens/macos/macos_add_view.dart',
     ];
 
@@ -95,7 +93,6 @@ void main() {
       'lib/screens/macos/macos_settings_view.dart',
       'lib/screens/macos/prayer_diary_entry.dart',
       'lib/screens/macos/macos_analytics_view.dart',
-      'lib/screens/macos/macos_ask_view.dart',
       'lib/screens/macos/macos_add_view.dart',
     ];
 
@@ -122,7 +119,6 @@ void main() {
     const checkedFiles = [
       'lib/screens/macos/macos_contacts_view.dart',
       'lib/screens/macos/macos_prayer_diary_view.dart',
-      'lib/screens/macos/macos_ask_view.dart',
     ];
 
     final violations = <String>[];

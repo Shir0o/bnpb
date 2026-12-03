@@ -1,7 +1,7 @@
 import '../models/contact.dart';
 import '../models/interaction.dart';
 import '../models/recurring_log_pattern.dart';
-import 'ai/scripture_ref.dart';
+import 'scripture/scripture_ref.dart';
 import 'recurring_log_preferences.dart';
 
 class RecurringLogPatternService {

@@ -1,6 +1,6 @@
 # BNPB Domain Context & Glossary
 
-BNPB is an offline-first personal relationship companion built with Flutter. It helps users maintain relational context, reminders, prayer requests, and interaction histories while preserving strict user privacy with on-device encryption and optional on-device AI.
+BNPB is an offline-first personal relationship companion built with Flutter. It helps users maintain relational context, reminders, prayer requests, and interaction histories while preserving strict user privacy with on-device encryption. BNPB contains no in-app AI; an optional local MCP server exposes read/stage-only access to a user-chosen external MCP client.
 
 ## Language
 
@@ -31,17 +31,9 @@ _Avoid_: Freeform title
 The local SQLite database encrypted with 256-bit AES cipher, with keys secured via platform keychain/KeyStore.
 _Avoid_: Local cache, unencrypted DB
 
-**On-Device AI**:
-Optional client-side inference executing on local Gemma or compatible LiteRT models via MediaPipe without transmitting user contact data to external cloud servers.
-_Avoid_: Cloud AI, API inference
-
-**Cloud AI Provider**:
-A user-configured third-party LLM service (Google Gemini, Anthropic Claude, or Hugging Face Inference) authenticating via a user-supplied API key.
-_Avoid_: External AI, server LLM
-
-**Dynamic Model Catalog**:
-A cached, dynamically discovered list of available models queried directly from the provider's API (e.g. Gemini `models.list`, Anthropic models endpoint, or Hugging Face model hub) paired with up-to-date pricing metadata.
-_Avoid_: Static model list, hardcoded models
+**Local MCP server**:
+The app-hosted loopback server (macOS, behind the unlock gate) that serves a user-chosen external MCP client read and stage-draft tools over the Tempo review queue. It never holds the database key or opens the database, and staging never writes relationship history.
+_Avoid_: Cloud AI, in-app AI, embedded model
 
 
 ### Core Domain
@@ -77,7 +69,7 @@ The part of a recurring log pattern that computes the next value to pre-fill, su
 _Avoid_: Suggestion content, template
 
 **Scripture advancement**:
-A payload rule that reads a Bible reference from the latest Interaction note and computes the next reference in the same reading sequence.
+A deterministic payload rule that reads a Bible reference from the latest Interaction note with the regex parser (`ScriptureRef`) and computes the next reference in the same reading sequence. Notes the parser cannot read leave the tile hidden; there is no AI fallback.
 _Avoid_: Verse increment, Bible suggestion
 
 **Pattern identity**:

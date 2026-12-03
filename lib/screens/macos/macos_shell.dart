@@ -15,14 +15,13 @@ import '../../widgets/crisp_switch.dart';
 import '../../widgets/crisp_toast.dart';
 import 'macos_add_view.dart';
 import 'macos_analytics_view.dart';
-import 'macos_ask_view.dart';
 import 'macos_contacts_view.dart';
 import 'macos_prayer_diary_view.dart';
 import 'macos_settings_view.dart';
 
 /// Root shell for the macOS build: a custom title bar (real traffic lights,
 /// transparent native chrome — see MainFlutterWindow.swift), a 242px
-/// sidebar, and a content area holding the app's 6 top-level sections.
+/// sidebar, and a content area holding the app's 5 top-level sections.
 class MacOSShell extends StatefulWidget {
   const MacOSShell({super.key});
 
@@ -31,7 +30,7 @@ class MacOSShell extends StatefulWidget {
 }
 
 class _MacOSShellState extends State<MacOSShell> {
-  static const int _sectionCount = 6;
+  static const int _sectionCount = 5;
 
   int _selectedIndex = 0;
   late final PageController _pageController;
@@ -128,12 +127,10 @@ class _MacOSShellState extends State<MacOSShell> {
             _handleSyncShortcut,
         const SingleActivator(LogicalKeyboardKey.keyR, meta: true):
             _handleSyncShortcut,
-        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
-            _selectSection(3),
         const SingleActivator(LogicalKeyboardKey.keyN, meta: true): () =>
-            _selectSection(4),
+            _selectSection(3),
         const SingleActivator(LogicalKeyboardKey.comma, meta: true): () =>
-            _selectSection(5),
+            _selectSection(4),
         const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
             _selectSection(0),
         const SingleActivator(LogicalKeyboardKey.digit2, meta: true): () =>
@@ -144,8 +141,6 @@ class _MacOSShellState extends State<MacOSShell> {
             _selectSection(3),
         const SingleActivator(LogicalKeyboardKey.digit5, meta: true): () =>
             _selectSection(4),
-        const SingleActivator(LogicalKeyboardKey.digit6, meta: true): () =>
-            _selectSection(5),
       },
       child: Scaffold(
         body: Column(
@@ -164,7 +159,7 @@ class _MacOSShellState extends State<MacOSShell> {
                           child: _buildNavigator(
                             0,
                             MacOSContactsView(
-                              onAddContact: () => _selectSection(4),
+                              onAddContact: () => _selectSection(3),
                             ),
                           ),
                         ),
@@ -178,16 +173,13 @@ class _MacOSShellState extends State<MacOSShell> {
                           ),
                         ),
                         _KeepAlivePage(
-                          child: _buildNavigator(3, const MacOSAskView()),
-                        ),
-                        _KeepAlivePage(
                           child: _buildNavigator(
-                            4,
+                            3,
                             MacOSAddView(onSaved: () => _selectSection(0)),
                           ),
                         ),
                         _KeepAlivePage(
-                          child: _buildNavigator(5, const MacOSSettingsView()),
+                          child: _buildNavigator(4, const MacOSSettingsView()),
                         ),
                       ],
                     ),
@@ -293,17 +285,10 @@ class _MacOSShellState extends State<MacOSShell> {
           _navItem(
             colorScheme,
             3,
-            Icons.search_outlined,
-            'Ask',
-            trailingPill: 'on-device',
-          ),
-          _navItem(
-            colorScheme,
-            4,
             Icons.person_add_alt_outlined,
             'Add contact',
           ),
-          _navItem(colorScheme, 5, Icons.settings_outlined, 'Settings'),
+          _navItem(colorScheme, 4, Icons.settings_outlined, 'Settings'),
           const Spacer(),
           if (_followUps.isNotEmpty) _buildFollowUpCard(colorScheme),
           _buildThemeToggle(colorScheme),

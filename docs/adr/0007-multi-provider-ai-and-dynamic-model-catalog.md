@@ -2,7 +2,7 @@
 
 Support user-configurable cloud LLM providers (Google Gemini, Anthropic Claude, and Hugging Face Inference) alongside on-device models, with dynamic model listing and pricing metadata fetched directly from provider APIs.
 
-- Status: accepted
+- Status: superseded — in-app AI removed (see docs/ARCHITECTURE.md, "No in-app AI")
 - Date: 2026-09-19
 
 ## Context

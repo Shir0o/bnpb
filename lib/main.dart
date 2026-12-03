@@ -3,7 +3,6 @@ import 'dart:ui';
 import 'dart:io';
 import 'dart:ffi';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -19,8 +18,7 @@ import 'services/sync_service.dart';
 import 'services/cisa_tracker_sync_service.dart';
 import 'services/google_drive_service.dart';
 import 'repositories/notification_preferences_repository.dart';
-import 'services/ai/ai_services.dart';
-import 'services/ai/background_downloader.dart';
+import 'services/ai_removal_cleanup.dart';
 import 'services/onboarding_service.dart';
 import 'services/reminder_coordinator.dart';
 import 'services/reminder_service.dart';
@@ -265,13 +263,9 @@ Future<void> main() async {
     await ReminderService().initialize();
     final preferencesRepository = NotificationPreferencesRepository();
     await preferencesRepository.ensureDefaults();
-    // `flutter_downloader` powers the background-safe AI model download on
-    // mobile. Initialize it eagerly so it's ready by the time the user
-    // opens AI settings; harmless no-op on desktop/web.
-    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-      unawaited(FlutterBackgroundDownloader.ensureInitialized());
-    }
-    unawaited(AiServices().maybeInitialize());
+    // One-time sweep of leftovers from the removed in-app AI features
+    // (provider keys, ai.* preferences, model files, vector index).
+    unawaited(AiRemovalCleanupService().runIfNeeded());
     runApp(const MyApp());
   } catch (error, stackTrace) {
     debugPrint('Initialization error: $error');
@@ -657,11 +651,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       unawaited(_syncOnResume());
     } else {
       unawaited(SyncService().handleLifecycleState(state));
-    }
-    if (state == AppLifecycleState.detached) {
-      // Release the vector-store DB handle so Android's CloseGuard doesn't
-      // log `flutter_gemma_vectors.db was leaked` at process teardown.
-      unawaited(AiServices().shutdown());
     }
   }
 }
