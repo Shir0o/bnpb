@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.18.0](https://github.com/Shir0o/bnpb/compare/v1.17.0...v1.18.0) (2026-12-03)
+
+
+### Features
+
+* allow prayer requests without a contact ([#372](https://github.com/Shir0o/bnpb/issues/372)) ([5ce2db1](https://github.com/Shir0o/bnpb/commit/5ce2db13c5426d94ceae2bab1a792cfc1dd10299))
+
 ## [1.17.0](https://github.com/Shir0o/bnpb/compare/v1.16.0...v1.17.0) (2026-12-03)
 
 
