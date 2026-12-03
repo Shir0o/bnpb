@@ -17,10 +17,12 @@ while offering analytics and export tooling.
   encrypted archives require a user-supplied passphrase.
 - A “Securely purge all data” action overwrites and deletes the encrypted
   database, clears backups, removes credentials, and cancels notifications.
-- Optional on-device AI features (e.g. follow-up suggestions, auto-tagging)
-  are **off by default** and run entirely on the device using a locally
-  stored Gemma model. When enabled, only the active note/interaction is sent
-  to the model; no contact data leaves the device.
+- BNPB contains no in-app AI. Recurring routine detection, follow-up
+  recommendations, and scripture-reference parsing are deterministic
+  on-device rules, not model inference. An optional local MCP server
+  (macOS) lets a user-chosen external MCP client read the Tempo review
+  queue; the app can guarantee the local transport only, not what that
+  client does with the response.
 - With Google Drive sync on, BNPB checks and uploads to your Drive sync folder
   about every 10 seconds while the app is open in the foreground, and never in
   the background. Data goes only to your own Google Drive.
@@ -39,6 +41,7 @@ while offering analytics and export tooling.
 - [ADR 0001 – Platform Selection](docs/adr/0001-platform.md)
 - [ADR 0002 – Release Automation Pipeline](docs/adr/0002-release-automation.md)
 - [ADR 0003 – Deterministic On-Device Pattern Detection](docs/adr/0003-deterministic-on-device-pattern-detection.md)
+- [ADR 0007 – Multi-provider AI and dynamic model catalog](docs/adr/0007-multi-provider-ai-and-dynamic-model-catalog.md) (superseded — in-app AI removed)
 - [MVP Scope & Milestones](docs/mvp.md)
 
 ## Development

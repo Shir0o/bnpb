@@ -40,42 +40,26 @@ BNPB is a Flutter-based personal relationship manager designed with an offline-f
 - **Gating**: Biometric (FaceID/Fingerprint) and passcode authentication protect the app entry point.
 - **Privacy**: No user data is sent to external servers unless the user explicitly initiates an export or sync.
 
-## AI Layer (`lib/services/ai/`)
-AI features (AutoTag, FollowUpSuggestion, PrayerClustering, Ask semantic
-search) are gated, opt-in, and currently **on-device only**. Inference uses `flutter_gemma` against a locally
-downloaded Gemma model; embeddings use a separate local Gecko 110M model.
+## No in-app AI
+BNPB removed all in-app AI (the previously bundled on-device Gemma
+runtime, the Gemini/Claude/Hugging Face cloud clients, embeddings +
+semantic search, auto-tagging, LLM follow-up suggestions, and the AI
+scripture-ref fallback). What remains is deterministic:
 
-- **Abstraction.** Every AI service depends on the `LocalLlmService`
-  interface (`local_llm_service.dart`) rather than the `flutter_gemma`
-  package directly. The production implementation is
-  `FlutterGemmaLlmService`; tests inject fakes. This seam exists
-  specifically so the backend can be swapped without rippling through
-  the services that consume it.
-- **Warm session + streaming.** `FlutterGemmaLlmService` keeps a long-lived
-  `InferenceModelSession` keyed by a `systemPrefix` string. Services that
-  send the same system-prompt prefix on every call (AutoTag, in particular)
-  get KV-cache reuse: the prefix is encoded once and reused on every
-  subsequent call until the prefix string changes. Streaming is exposed
-  via the `LocalLlmServiceStreaming` extension so partial results can be
-  rendered as tokens arrive. Backend selection (`PreferredBackend.gpu`,
-  falling back to CPU) is configured in `load()`.
-- **Privacy posture.** By default inference is local; prompts and outputs
-  are never transmitted. A previous always-on integration that sent
-  contact data to Google's Gemini API was removed (see commit `2a613ba`)
-  because the disclosure was not comfortable in a pastoral context.
-- **Opt-in cloud backend.** A second backend, `GeminiApiLlmService`
-  (`gemini_api_llm_service.dart`), routes the same `LocalLlmService`
-  interface to Google's Gemini API. It is **off by default** and gated by
-  two separate explicit user actions: a Settings toggle that shows a
-  disclosure dialog explaining what data leaves the device, and the user
-  pasting their own Google AI Studio API key (BYOK; stored in the
-  platform secure key store via `SecurityService`). `AiServices`
-  swaps the active backend based on the user's preference; the five
-  consumer services see no change because they only depend on the
-  abstract interface. Network failures on the cloud backend surface as
-  visible errors — there is intentionally no silent fallback to the
-  local model, since switching backends without the user's knowledge
-  would defeat the consent the cloud opt-in is built on.
+- Recurring pattern detection, follow-up recommendations, and regex
+  scripture parsing (`lib/services/recurring_log_pattern_service.dart`,
+  `lib/services/scripture/`) run entirely on-device with plain rules.
+- `lib/services/ai_removal_cleanup.dart` performs a one-time, best-effort
+  sweep on upgrade of provider keys, `ai.*` preferences, downloaded model
+  files, and the `semantic_vectors.db` index left by the removed
+  features; purge-all (`SecurityService.secureDeleteAllData`) forces the
+  same sweep. It never touches user data.
+
+The only way to involve a model is the optional local MCP server
+(macOS, `lib/services/mcp/`): a loopback, token-authenticated server the
+user's own external MCP client talks to. See `docs/privacy_policy.md`
+for the boundary — BNPB controls the local transport only, and the
+chosen client may forward returned data to its own model provider.
 
 ## Sync Architecture
 The system is designed for multi-device sync:
