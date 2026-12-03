@@ -196,7 +196,8 @@ class SecurityService {
   }
 
   /// Securely deletes the encrypted database, rolling backups, and all stored
-  /// credentials. Returns `true` when data was removed.
+  /// credentials. Returns `true` when the purge completed, including removal
+  /// of leftover in-app AI artifacts.
   Future<bool> secureDeleteAllData() async {
     // 1. Close any open database connection via DBHelper to release file locks.
     await DBHelper().close();
@@ -210,7 +211,7 @@ class SecurityService {
       p.join(docsDir.path, StorageConstants.backupDirectory),
     );
 
-    var removedAnything = false;
+    var complete = true;
 
     // 2. Clear credentials from secure storage first.
     await _secureStorage.delete(key: _dbKeyStorageKey);
@@ -222,7 +223,6 @@ class SecurityService {
     // 3. Securely wipe and remove database files.
     if (await dbFile.exists()) {
       await _securelyWipeFile(dbFile);
-      removedAnything = true;
     }
 
     // Also wipe WAL and SHM files if they exist (common for SQLite)
@@ -243,23 +243,18 @@ class SecurityService {
       final backups = await backupDir.list().toList();
       await Future.wait(backups.whereType<File>().map(_securelyWipeFile));
       await backupDir.delete(recursive: true);
-      removedAnything = true;
     }
 
     // 5. Remove every remaining in-app AI artifact (model files, semantic
     // vector index, provider credentials, ai.* preferences). These don't
     // contain user data but they're large or sensitive and re-downloading
     // after a purge is the user's explicit intent.
-    final supportDir = await getApplicationSupportDirectory();
-    final aiDir = Directory(p.join(supportDir.path, 'ai_models'));
-    final vectorsDb = File(p.join(supportDir.path, 'semantic_vectors.db'));
-    final hadAiRemnants = await aiDir.exists() || await vectorsDb.exists();
-    await AiRemovalCleanupService().purge();
-    if (hadAiRemnants) {
-      removedAnything = true;
+    final aiCleanupComplete = await AiRemovalCleanupService().purge();
+    if (!aiCleanupComplete) {
+      complete = false;
     }
 
-    return removedAnything;
+    return complete;
   }
 
   Future<void> closeDatabases() async {

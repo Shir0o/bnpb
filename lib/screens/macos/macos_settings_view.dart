@@ -38,15 +38,7 @@ import '../../widgets/export_options_sheet.dart';
 import '../../widgets/macos_modal.dart';
 import '../import_duplicate_review_page.dart';
 
-enum _SettingsTab {
-  appearance,
-  reminders,
-  sync,
-  security,
-  mcp,
-  privacy,
-  data
-}
+enum _SettingsTab { appearance, reminders, sync, security, mcp, privacy, data }
 
 extension on _SettingsTab {
   String get label {
@@ -1054,8 +1046,17 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
     if (confirmed == true) {
       setState(() => _isPurging = true);
       await ReminderService().cancelAll();
-      await _securityService.secureDeleteAllData();
+      final complete = await _securityService.secureDeleteAllData();
       await _loadAll();
+      if (!complete && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Some local data could not be removed. Try purging again.',
+            ),
+          ),
+        );
+      }
       if (mounted) setState(() => _isPurging = false);
     }
   }

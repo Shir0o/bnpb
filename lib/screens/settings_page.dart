@@ -1461,7 +1461,16 @@ class _SettingsPageState extends State<SettingsPage>
     if (confirmed == true) {
       setState(() => _isPurging = true);
       await ReminderService().cancelAll();
-      await _securityService.secureDeleteAllData();
+      final complete = await _securityService.secureDeleteAllData();
+      if (!complete && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Some local data could not be removed. Try purging again.',
+            ),
+          ),
+        );
+      }
       _load();
     }
   }

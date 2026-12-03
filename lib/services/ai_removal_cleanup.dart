@@ -69,7 +69,8 @@ class AiRemovalCleanupService {
   }
 
   /// Explicit purge that ignores the one-time flag (used by purge-all).
-  Future<void> purge() => cleanup();
+  /// Returns `false` when a remnant could not be removed.
+  Future<bool> purge() => cleanup();
 
   /// Best-effort sweep. No individual failure is fatal. Returns `false` when
   /// any remnant could not be removed, so the one-time flag is not set and the
@@ -92,7 +93,9 @@ class AiRemovalCleanupService {
               (key) => key.startsWith(_prefPrefix) || _prefKeys.contains(key))
           .toList();
       for (final key in doomed) {
-        await prefs.remove(key);
+        if (!await prefs.remove(key)) {
+          complete = false;
+        }
       }
     } catch (_) {
       complete = false;

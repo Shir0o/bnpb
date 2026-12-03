@@ -80,7 +80,7 @@ history with plain rules and regular expressions. They do not use a
 language model, embeddings, or any network service, and no data about
 them leaves the device. BNPB no longer contains any in-app AI: the
 previous on-device model, cloud API clients, and semantic search were
-removed, and the local MCP server below is the only way to involve an
+removed, and the local MCP server above is the only way to involve an
 external model.
 
 ## Deletion & retention
