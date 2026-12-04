@@ -7,16 +7,20 @@
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
 	<!--
-		No keychain-access-groups here on purpose.
-
-		Requesting any keychain group makes macOS treat the signature as
-		invalid unless the app embeds a Developer ID provisioning profile
-		granting it; the release build then dies at exec with
-		AMFI -413 "No matching profile found" (launchd error 153) and never
-		reaches Flutter. GTMAppAuth is constructed with
-		GTMKeychainStore(itemName:) and no access group, so Google Sign-In
-		stores credentials in the app's default keychain group, which a
-		Developer ID signature already grants.
+		GoogleSignIn-iOS 9.2 / GTMAppAuth 5.0 uses the macOS Data Protection
+		Keychain (kSecUseDataProtectionKeychain = true), which requires
+		com.apple.application-identifier, com.apple.developer.team-identifier,
+		and keychain-access-groups backed by Contents/embedded.provisionprofile.
+		Literal Team ID 4DP58Y67SQ is used because `codesign --entitlements`
+		does not expand $(AppIdentifierPrefix).
 	-->
+	<key>com.apple.application-identifier</key>
+	<string>4DP58Y67SQ.com.bnpb.app</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>4DP58Y67SQ</string>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>4DP58Y67SQ.com.bnpb.app</string>
+	</array>
 </dict>
 </plist>

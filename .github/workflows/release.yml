@@ -321,7 +321,18 @@ jobs:
         run: flutter build macos --release --no-tree-shake-icons --build-number="$VERSION_CODE"
 
       - name: Sign macOS app (Developer ID, hardened runtime, timestamp)
-        run: tool/sign_macos_app.sh
+        env:
+          MACOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.MACOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${MACOS_PROVISIONING_PROFILE_BASE64:-}" ]]; then
+            echo "::error::MACOS_PROVISIONING_PROFILE_BASE64 is not set; see docs/macos-release-signing.md"
+            exit 1
+          fi
+          profile="$RUNNER_TEMP/bnpb.provisionprofile"
+          trap 'rm -f "$profile"' EXIT
+          echo "$MACOS_PROVISIONING_PROFILE_BASE64" | base64 -d > "$profile"
+          MACOS_PROVISIONING_PROFILE="$profile" tool/sign_macos_app.sh
 
       - name: Notarize and staple macOS app
         env:
