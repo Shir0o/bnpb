@@ -11,8 +11,8 @@
 		Keychain (kSecUseDataProtectionKeychain = true), which requires
 		com.apple.application-identifier, com.apple.developer.team-identifier,
 		and keychain-access-groups backed by Contents/embedded.provisionprofile.
-		Literal Team ID 4DP58Y67SQ is used because `codesign --entitlements`
-		does not expand $(AppIdentifierPrefix).
+		Literal Team ID 4DP58Y67SQ is used because codesign does not expand
+		$(AppIdentifierPrefix) in an entitlements file.
 	-->
 	<key>com.apple.application-identifier</key>
 	<string>4DP58Y67SQ.com.bnpb.app</string>
