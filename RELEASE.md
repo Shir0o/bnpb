@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.20.0](https://github.com/Shir0o/bnpb/compare/v1.19.3...v1.20.0) (2026-12-04)
+
+
+### Features
+
+* **mcp:** add dismiss_candidates tool for the review queue ([#384](https://github.com/Shir0o/bnpb/issues/384)) ([33d952a](https://github.com/Shir0o/bnpb/commit/33d952af9d4b2b1f25704f9fb1483b85e6a67642))
+
 ## [1.19.3](https://github.com/Shir0o/bnpb/compare/v1.19.2...v1.19.3) (2026-12-04)
 
 
