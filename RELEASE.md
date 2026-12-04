@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.19.1](https://github.com/Shir0o/bnpb/compare/v1.19.0...v1.19.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **macos:** embed provisioning profile for Google Sign-In keychain ([#378](https://github.com/Shir0o/bnpb/issues/378)) ([dd17f21](https://github.com/Shir0o/bnpb/commit/dd17f217975fd5d31dcdf01e02b8542e42877cc8))
+
 ## [1.19.0](https://github.com/Shir0o/bnpb/compare/v1.18.1...v1.19.0) (2026-12-03)
 
 
