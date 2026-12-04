@@ -93,7 +93,12 @@ Apple ID password itself.
 `build-and-publish-macos` in `.github/workflows/release.yml`:
 
 1. imports the certificate into a throwaway keychain,
-2. builds with `flutter build macos --release`,
+2. builds with `FLUTTER_XCODE_CODE_SIGNING_ALLOWED=NO flutter build macos
+   --release`. Signing during the build is disabled because
+   `Release.entitlements` declares restricted keychain entitlements and
+   `PROVISIONING_PROFILE_SPECIFIER` is empty, which makes Xcode fail with
+   `"Runner" requires a provisioning profile`. The profile is embedded in
+   step 3 instead, so it does not need to exist during the build,
 3. runs `tool/sign_macos_app.sh` with `MACOS_PROVISIONING_PROFILE`, which
    embeds the Developer ID provisioning profile at
    `Contents/embedded.provisionprofile`, signs embedded dylibs, Sparkle's nested
@@ -111,7 +116,7 @@ Apple ID password itself.
 Sign and check a local build without going through CI:
 
 ```bash
-flutter build macos --release
+FLUTTER_XCODE_CODE_SIGNING_ALLOWED=NO flutter build macos --release
 MACOS_PROVISIONING_PROFILE=/path/to/bnpb.provisionprofile tool/sign_macos_app.sh
 codesign --verify --deep --strict --verbose=2 build/macos/Build/Products/Release/bnpb.app
 codesign -d --entitlements :- build/macos/Build/Products/Release/bnpb.app

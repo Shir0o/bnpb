@@ -318,6 +318,12 @@ jobs:
           echo "Derived versionCode=$code from tag $TAG"
 
       - name: Build release macOS app
+        env:
+          # Release.entitlements declares restricted keychain entitlements, so
+          # Xcode refuses to sign without a provisioning profile it is never
+          # given here. Build unsigned; the next step signs and embeds the
+          # profile via tool/sign_macos_app.sh.
+          FLUTTER_XCODE_CODE_SIGNING_ALLOWED: "NO"
         run: flutter build macos --release --no-tree-shake-icons --build-number="$VERSION_CODE"
 
       - name: Sign macOS app (Developer ID, hardened runtime, timestamp)
