@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.19.3](https://github.com/Shir0o/bnpb/compare/v1.19.2...v1.19.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **macos:** remove illegal double hyphen from entitlements comment ([#382](https://github.com/Shir0o/bnpb/issues/382)) ([9e4b8f9](https://github.com/Shir0o/bnpb/commit/9e4b8f98f39f85b110ae750df4cc78314a2cc262))
+
 ## [1.19.2](https://github.com/Shir0o/bnpb/compare/v1.19.1...v1.19.2) (2026-12-04)
 
 
