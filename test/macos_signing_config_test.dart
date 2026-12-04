@@ -67,5 +67,29 @@ void main() {
         );
       },
     );
+
+    test(
+      'release workflow builds macOS unsigned so Xcode does not demand a '
+      'provisioning profile before the profile exists',
+      () {
+        final workflow =
+            File('.github/workflows/release.yml').readAsStringSync();
+
+        final buildStep = workflow.indexOf('Build release macOS app');
+        final signingStep = workflow.indexOf('- name: Sign macOS app');
+        expect(buildStep, isNonNegative);
+        expect(signingStep, greaterThan(buildStep));
+
+        final buildSection = workflow.substring(buildStep, signingStep);
+        expect(
+          buildSection,
+          contains('FLUTTER_XCODE_CODE_SIGNING_ALLOWED: "NO"'),
+          reason:
+              'Release.entitlements declares restricted keychain entitlements; '
+              'Xcode fails the build unless signing is deferred to '
+              'tool/sign_macos_app.sh',
+        );
+      },
+    );
   });
 }
