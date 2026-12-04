@@ -8,7 +8,6 @@ import '../../main.dart';
 import '../../models/prayer_request.dart';
 import '../../services/follow_up_recommendation_service.dart';
 import '../../services/sync_service.dart';
-import '../../services/cisa_tracker_sync_service.dart';
 import '../../services/mcp/local_mcp_coordinator.dart';
 import '../../widgets/contact_avatar.dart';
 import '../../widgets/crisp_switch.dart';
@@ -50,15 +49,11 @@ class _MacOSShellState extends State<MacOSShell> {
     super.initState();
     _pageController = PageController(initialPage: _selectedIndex);
     _loadSidebarData();
-    // The shell only mounts once SecurityGate unlocks; push on open and
-    // whenever the app becomes active again (throttled in the service).
-    _pushToCisaTracker();
     // Start the local MCP server only when the user enabled it (macOS only,
     // enforced inside the coordinator).
     unawaited(LocalMcpCoordinator.instance.startIfEnabled());
     // MainPage isn't mounted on macOS, so the shell drives live Drive sync.
     _lifecycleListener = AppLifecycleListener(
-      onResume: _pushToCisaTracker,
       onStateChange: SyncService().handleLifecycleState,
     );
     final lifecycleState = WidgetsBinding.instance.lifecycleState;
@@ -68,14 +63,6 @@ class _MacOSShellState extends State<MacOSShell> {
     _syncSubscription = SyncService().onSyncComplete.listen((_) {
       if (mounted) _loadSidebarData();
     });
-  }
-
-  Future<void> _pushToCisaTracker() async {
-    try {
-      await CisaTrackerSyncService().pushInteractionsIfDue();
-    } catch (e) {
-      debugPrint('CISA Tracker push error: $e');
-    }
   }
 
   @override
