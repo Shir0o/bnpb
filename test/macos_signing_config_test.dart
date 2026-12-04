@@ -69,6 +69,34 @@ void main() {
     );
 
     test(
+      'entitlements files avoid double hyphens inside XML comments',
+      () {
+        // XML forbids `--` in comments, and AMFI's parser enforces it even
+        // though plutil is lenient: codesign fails with
+        // "AMFIUnserializeXML: syntax error" before signing.
+        final files = Directory('macos/Runner')
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.entitlements'));
+
+        expect(files, isNotEmpty);
+        for (final file in files) {
+          final contents = file.readAsStringSync();
+          final comments = RegExp(
+            r'<!--([\s\S]*?)-->',
+          ).allMatches(contents).map((m) => m.group(1)!);
+          for (final comment in comments) {
+            expect(
+              comment,
+              isNot(contains('--')),
+              reason: '${file.path} has "--" inside an XML comment',
+            );
+          }
+        }
+      },
+    );
+
+    test(
       'release workflow builds macOS unsigned so Xcode does not demand a '
       'provisioning profile before the profile exists',
       () {
