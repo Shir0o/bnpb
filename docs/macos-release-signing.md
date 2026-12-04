@@ -24,12 +24,14 @@ Two rules follow from that:
 
 1. Release builds sign with the Developer ID identity
    (`macos/Runner.xcodeproj` → Runner target → Release).
-2. `Release.entitlements` declares no `keychain-access-groups`. Requesting a
-   keychain group requires a Developer ID provisioning profile granting it.
-   Google Sign-In does not need one here: GTMAppAuth is constructed with
-   `GTMKeychainStore(itemName:)` and no access group, so credentials land in
-   the app's default keychain group, which the Developer ID signature already
-   grants.
+2. `Release.entitlements` declares `com.apple.application-identifier`,
+   `com.apple.developer.team-identifier`, and `keychain-access-groups`
+   (`4DP58Y67SQ.com.bnpb.app`) backed by `Contents/embedded.provisionprofile`.
+   `GoogleSignIn-iOS` / `GTMAppAuth` uses the macOS Data Protection Keychain
+   (`kSecUseDataProtectionKeychain = true`), which fails with
+   `errSecMissingEntitlement` (`-34018`) without those entitlements — and
+   macOS rejects restricted entitlements with AMFI `-413` unless a matching
+   Developer ID provisioning profile is embedded in the bundle.
 
 ## Required GitHub secrets
 
@@ -40,6 +42,7 @@ production), because the macOS job runs there:
 | --- | --- |
 | `MACOS_CERTIFICATE_BASE64` | Base64 of a `.p12` export of "Developer ID Application: Yilong Wang (4DP58Y67SQ)" plus its private key |
 | `MACOS_CERTIFICATE_PASSWORD` | Password chosen when exporting that `.p12` |
+| `MACOS_PROVISIONING_PROFILE_BASE64` | Base64 of a Developer ID provisioning profile (`.provisionprofile`) for `com.bnpb.app` |
 | `MACOS_NOTARY_APPLE_ID` | Apple ID email used for notarization |
 | `MACOS_NOTARY_PASSWORD` | App-specific password for that Apple ID |
 | `SPARKLE_PRIVATE_KEY` | EdDSA private key exported by Sparkle's `generate_keys -x` for signing `appcast.xml` enclosures |
@@ -68,6 +71,17 @@ rm -f /tmp/sparkle.key
 3. `base64 -i DeveloperID.p12 | pbcopy` and paste into the secret.
 4. Delete the `.p12` afterwards.
 
+### Creating and exporting the Developer ID provisioning profile
+
+1. In Apple Developer Portal → Certificates, Identifiers & Profiles → Profiles → **+**.
+2. Choose **Distribution → Developer ID** (macOS) and select the App ID `com.bnpb.app` (enable Keychain Sharing if prompted).
+3. Select the certificate `Developer ID Application: Yilong Wang (4DP58Y67SQ)` and generate/download the `.provisionprofile` file.
+4. Upload it to the `production` GitHub environment:
+
+```bash
+base64 -i bnpb.provisionprofile | gh secret set MACOS_PROVISIONING_PROFILE_BASE64 --env production
+```
+
 ### Creating the app-specific password
 
 Apple ID → Sign-In and Security → App-Specific Passwords → generate one
@@ -80,7 +94,9 @@ Apple ID password itself.
 
 1. imports the certificate into a throwaway keychain,
 2. builds with `flutter build macos --release`,
-3. runs `tool/sign_macos_app.sh`, which signs embedded dylibs, Sparkle's nested
+3. runs `tool/sign_macos_app.sh` with `MACOS_PROVISIONING_PROFILE`, which
+   embeds the Developer ID provisioning profile at
+   `Contents/embedded.provisionprofile`, signs embedded dylibs, Sparkle's nested
    XPC services / `Autoupdate` / `Updater.app` / `Sparkle.framework`, and other
    frameworks inside-out (without `--deep`, so the app's entitlements are not
    applied to Sparkle's helpers) before signing the outer `.app` bundle with
@@ -96,7 +112,7 @@ Sign and check a local build without going through CI:
 
 ```bash
 flutter build macos --release
-tool/sign_macos_app.sh
+MACOS_PROVISIONING_PROFILE=/path/to/bnpb.provisionprofile tool/sign_macos_app.sh
 codesign --verify --deep --strict --verbose=2 build/macos/Build/Products/Release/bnpb.app
 codesign -d --entitlements :- build/macos/Build/Products/Release/bnpb.app
 ```
@@ -107,12 +123,6 @@ Then launch it. If it is rejected, read the reason instead of guessing:
 /usr/bin/log show --last 2m --predicate 'process == "amfid" OR process == "launchd"' | grep -i bnpb
 ```
 
-`-413 "No matching profile found"` means a keychain entitlement crept back in;
+`-413 "No matching profile found"` means the embedded provisioning profile is
+missing or does not grant the entitlements in `Release.entitlements`;
 `-420 "signature is invalid"` means the bundle was modified after signing.
-
-## If a keychain group is ever genuinely required
-
-That needs a Developer ID provisioning profile whose App ID enables Keychain
-Sharing with the group, embedded in the bundle and installed in CI. Until that
-exists, do not add `keychain-access-groups` to `Release.entitlements` — it
-turns the release into an app that cannot start.

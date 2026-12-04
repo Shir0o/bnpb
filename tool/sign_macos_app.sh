@@ -8,16 +8,48 @@
 # of how the build was driven (flutter build, xcodebuild, CI).
 #
 # Usage: tool/sign_macos_app.sh [path/to/bnpb.app]
-# Env:   MACOS_SIGN_IDENTITY     override the signing identity
-#        MACOS_SIGN_ENTITLEMENTS override the entitlements plist
+# Env:   MACOS_SIGN_IDENTITY        override the signing identity
+#        MACOS_SIGN_ENTITLEMENTS    override the entitlements plist
+#        MACOS_PROVISIONING_PROFILE path to Developer ID .provisionprofile to embed
 set -euo pipefail
 
 APP="${1:-build/macos/Build/Products/Release/bnpb.app}"
 IDENTITY="${MACOS_SIGN_IDENTITY:-Developer ID Application: Yilong Wang (4DP58Y67SQ)}"
 ENTITLEMENTS="${MACOS_SIGN_ENTITLEMENTS:-macos/Runner/Release.entitlements}"
+PROFILE="${MACOS_PROVISIONING_PROFILE:-}"
+EMBEDDED_PROFILE="$APP/Contents/embedded.provisionprofile"
 
 if [[ ! -d "$APP" ]]; then
   echo "error: app bundle not found at $APP" >&2
+  exit 1
+fi
+
+HAS_RESTRICTED_ENTITLEMENTS=0
+if grep -qE '<key>(keychain-access-groups|com\.apple\.application-identifier)</key>' "$ENTITLEMENTS"; then
+  HAS_RESTRICTED_ENTITLEMENTS=1
+fi
+
+if [[ -n "$PROFILE" ]]; then
+  if [[ ! -f "$PROFILE" ]]; then
+    echo "error: provisioning profile not found at $PROFILE" >&2
+    exit 1
+  fi
+
+  DECODED_PROFILE=$(mktemp)
+  trap 'rm -f "$DECODED_PROFILE"' EXIT
+  security cms -D -i "$PROFILE" > "$DECODED_PROFILE"
+  PROFILE_APP_ID=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.application-identifier" "$DECODED_PROFILE" 2>/dev/null || true)
+  if [[ "$PROFILE_APP_ID" != "4DP58Y67SQ.com.bnpb.app" && "$PROFILE_APP_ID" != "4DP58Y67SQ.*" ]]; then
+    echo "error: provisioning profile com.apple.application-identifier '$PROFILE_APP_ID' does not match 4DP58Y67SQ.com.bnpb.app or 4DP58Y67SQ.*" >&2
+    exit 1
+  fi
+
+  mkdir -p "$APP/Contents"
+  cp "$PROFILE" "$EMBEDDED_PROFILE"
+fi
+
+if [[ "$HAS_RESTRICTED_ENTITLEMENTS" -eq 1 && ! -f "$EMBEDDED_PROFILE" ]]; then
+  echo "error: $ENTITLEMENTS declares restricted keychain/application-identifier entitlements, which require an embedded Developer ID provisioning profile. Set MACOS_PROVISIONING_PROFILE=/path/to/profile.provisionprofile (see docs/macos-release-signing.md)." >&2
   exit 1
 fi
 
