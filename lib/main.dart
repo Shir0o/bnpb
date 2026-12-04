@@ -15,7 +15,6 @@ import 'screens/home_page.dart';
 import 'screens/macos/macos_shell.dart';
 import 'screens/settings_page.dart';
 import 'services/sync_service.dart';
-import 'services/cisa_tracker_sync_service.dart';
 import 'services/google_drive_service.dart';
 import 'repositories/notification_preferences_repository.dart';
 import 'services/ai_removal_cleanup.dart';
@@ -493,18 +492,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('Background initialization error: $e');
     }
-    // After Drive sync so merged Interactions go out too, but not skipped
-    // when it fails. MainPage only mounts once SecurityGate unlocks.
-    await _pushToCisaTracker();
-  }
-
-  /// Automatic CISA Tracker push for app open and resume (throttled).
-  Future<void> _pushToCisaTracker() async {
-    try {
-      await CisaTrackerSyncService().pushInteractionsIfDue();
-    } catch (e) {
-      debugPrint('CISA Tracker push error: $e');
-    }
   }
 
   Future<void> _syncOnResume() async {
@@ -517,7 +504,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('Resume sync error: $e');
     }
-    await _pushToCisaTracker();
   }
 
   Future<AppExitResponse> _onExitRequested() async {

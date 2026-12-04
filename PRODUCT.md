@@ -13,18 +13,18 @@ Ministry leaders, mentors, and relational caretakers who maintain intentional pe
 BNPB is an offline-first, privacy-respecting personal relationship companion and local-first CRM. It helps users intentionally nurture relationships, track interactions, sustain active prayer lists, and maintain relational context without compromising personal confidentiality or relying on unencrypted cloud servers. Success means zero data leaks, effortless recall of relational history, and intentional follow-through on commitments and prayers.
 
 ## Positioning
-An encrypted, local-first relationship companion that guarantees BNPB itself never sends sensitive personal, ministry, or prayer notes to external cloud servers or surveillance architectures. Unlike commercial CRMs or cloud note tools, BNPB pairs strict AES-256 local database encryption with private, user-controlled peer sync (encrypted Google Drive & CISA Tracker) and a purely deterministic, on-device feature set — no in-app AI. An optional local MCP server (macOS) lets a user-chosen external MCP client read the Tempo review queue; that client may forward returned data to a cloud model, which BNPB cannot control.
+An encrypted, local-first relationship companion that guarantees BNPB itself never sends sensitive personal, ministry, or prayer notes to external cloud servers or surveillance architectures. Unlike commercial CRMs or cloud note tools, BNPB pairs strict AES-256 local database encryption with private, user-controlled peer sync (encrypted Google Drive) and a purely deterministic, on-device feature set — no in-app AI. An optional local MCP server (macOS) lets a user-chosen external MCP client read the Tempo review queue; that client may forward returned data to a cloud model, which BNPB cannot control.
 
 ## Operating Context
 - Desktops (macOS currently, Windows/Linux in roadmap) for deep work sessions: review of imported Simple Time Tracker interaction records via the staging queue, multi-column prayer journaling, contact timeline auditing, and analytics exploration.
 - Mobile devices (Android/iOS) for quick logging, immediate follow-up notes, and timely notification reminders.
-- Synchronized via encrypted Google Drive backups and authenticated CISA Tracker integration.
+- Synchronized via encrypted Google Drive backups.
 - Keyboard-driven workflows, multi-pane navigation, and custom desktop window chrome on desktop form factors.
 
 ## Capabilities and Constraints
 - **Platform Architecture**: Single Flutter codebase adapting across mobile (Material 3 navigation) and desktop (dedicated desktop shell with persistent sidebar, custom window chrome, and multi-pane views).
 - **Security & Encryption**: SQLCipher SQLite database with AES-256 encryption; keys secured in platform KeyStore / Keychain; optional passcode and biometric app lock.
-- **Data Synchronization**: Idempotent synchronization through encrypted Google Drive files and CISA Tracker API; deterministic fingerprinting for deduplication and candidate interaction staging.
+- **Data Synchronization**: Idempotent synchronization through encrypted Google Drive files; deterministic fingerprinting for deduplication and candidate interaction staging.
 - **No in-app AI**: Recurring routine detection, follow-up recommendations, and scripture-reference parsing are deterministic on-device rules. The only model integration is the optional local MCP server (macOS, loopback + per-install token); BNPB cannot control what the user's MCP client does with returned data.
 - **Data Portability**: Full manual exports/imports in CSV, PDF, JSON, and encrypted AES archives with user passphrase; "Securely purge all data" capability.
 - **Terminology**: Strict domain naming conventions (Contact, Interaction, Prayer Request, Recurring log pattern, Candidate Interaction, Import Staging Queue) as recorded in CONTEXT.md.
