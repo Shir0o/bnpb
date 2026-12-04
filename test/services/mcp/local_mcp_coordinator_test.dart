@@ -35,6 +35,9 @@ class _RecordingStore implements McpQueueStore {
     String? medium,
   }) async =>
       {'ok': true};
+
+  @override
+  Future<Set<String>> dismissCandidates(List<String> fingerprints) async => {};
 }
 
 void main() {

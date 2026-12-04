@@ -32,13 +32,18 @@ abstract class McpQueueStore {
     String? summary,
     String? medium,
   });
+
+  /// Dismisses queue rows among [fingerprints]; returns those dismissed.
+  /// Unknown or already decided fingerprints are skipped.
+  Future<Set<String>> dismissCandidates(List<String> fingerprints);
 }
 
 /// Read/stage MCP tool surface for the synced Tempo review queue.
 ///
-/// Read-only except [stageResolution], which writes only to the queue row
-/// (drafted status). It never creates interactions, touches contacts, runs raw
-/// SQL, or exports data. Applying drafts stays the in-app staging sheet.
+/// Read-only except [stageResolution] and [dismissCandidates], which write
+/// only to queue rows (drafted/dismissed status). It never creates
+/// interactions, touches contacts, runs raw SQL, or exports data. Applying
+/// drafts stays the in-app staging sheet.
 class McpQueueTools {
   McpQueueTools(this._store);
 
@@ -125,6 +130,26 @@ class McpQueueTools {
             'required': ['fingerprint', 'contactIds'],
           },
         },
+        {
+          'name': 'dismiss_candidates',
+          'description':
+              'Dismisses review-queue candidates (pending or drafted) by fingerprint, '
+                  'e.g. records with no person involved. Changes only queue status; '
+                  'unknown or already decided fingerprints are returned as skipped. '
+                  'Re-suggest dismissed rows from the app if needed.',
+          'inputSchema': {
+            'type': 'object',
+            'properties': {
+              'fingerprints': {
+                'type': 'array',
+                'items': {'type': 'string'},
+                'minItems': 1,
+                'maxItems': maxPageLimit,
+              },
+            },
+            'required': ['fingerprints'],
+          },
+        },
       ];
 
   /// Runs one tool call. Returns the JSON-encodable result object; a
@@ -178,6 +203,23 @@ class McpQueueTools {
         };
       case 'stage_candidate_resolution':
         return _stage(args);
+      case 'dismiss_candidates':
+        final raw = args['fingerprints'];
+        if (raw is! List ||
+            raw.isEmpty ||
+            raw.length > maxPageLimit ||
+            raw.any((fp) => fp is! String || fp.isEmpty)) {
+          return {
+            'error': 'fingerprints must be 1-$maxPageLimit non-empty strings.',
+          };
+        }
+        final requested = List<String>.from(raw);
+        final dismissed = await _store.dismissCandidates(requested);
+        return {
+          'dismissed': dismissed.length,
+          'skipped':
+              requested.where((fp) => !dismissed.contains(fp)).toSet().toList(),
+        };
       default:
         return {'error': 'Unknown tool: $name'};
     }

@@ -57,6 +57,12 @@ class _FakeStore implements McpQueueStore {
       'candidate': rows.isEmpty ? null : {...rows.first, 'status': 'drafted'},
     };
   }
+
+  @override
+  Future<Set<String>> dismissCandidates(List<String> fingerprints) async {
+    final known = rows.map((r) => r['fingerprint']).toSet();
+    return fingerprints.where(known.contains).toSet();
+  }
 }
 
 void main() {
@@ -139,7 +145,7 @@ void main() {
       expect(response['result'], isEmpty);
     });
 
-    test('tools/list exposes the five read/stage tools', () async {
+    test('tools/list exposes the read/stage/dismiss tools', () async {
       final response = await post({
         'jsonrpc': '2.0',
         'id': 3,
@@ -155,6 +161,7 @@ void main() {
           'get_candidate',
           'search_contacts',
           'stage_candidate_resolution',
+          'dismiss_candidates',
         ]),
       );
       // Read/stage only: no apply/undo/write tools are offered.
@@ -323,6 +330,43 @@ void main() {
       expect(payload['ok'], true);
       expect((payload['candidate'] as Map)['status'], 'drafted');
       expect(store.staged, ['fp-1']);
+    });
+
+    test('dismiss_candidates reports dismissed and skipped', () async {
+      final response = await post({
+        'jsonrpc': '2.0',
+        'id': 13,
+        'method': 'tools/call',
+        'params': {
+          'name': 'dismiss_candidates',
+          'arguments': {
+            'fingerprints': ['fp-1', 'ghost'],
+          },
+        },
+      });
+      final text = (((response['result'] as Map<String, Object?>)['content'])
+              as List<Object?>)
+          .single as Map<String, Object?>;
+      final payload =
+          jsonDecode(text['text'] as String) as Map<String, Object?>;
+      expect(payload['dismissed'], 1);
+      expect(payload['skipped'], ['ghost']);
+    });
+
+    test('dismiss_candidates rejects an empty list', () async {
+      final response = await post({
+        'jsonrpc': '2.0',
+        'id': 14,
+        'method': 'tools/call',
+        'params': {
+          'name': 'dismiss_candidates',
+          'arguments': {'fingerprints': <String>[]},
+        },
+      });
+      final text = (((response['result'] as Map<String, Object?>)['content'])
+              as List<Object?>)
+          .single as Map<String, Object?>;
+      expect(text['text'], contains('error'));
     });
   });
 

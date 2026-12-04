@@ -154,4 +154,7 @@ class _QuietStore implements McpQueueStore {
     String? medium,
   }) async =>
       {'ok': false, 'error': 'Unknown candidate fingerprint.'};
+
+  @override
+  Future<Set<String>> dismissCandidates(List<String> fingerprints) async => {};
 }
