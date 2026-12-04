@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.19.2](https://github.com/Shir0o/bnpb/compare/v1.19.1...v1.19.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **macos:** build release app unsigned then sign in CI ([#380](https://github.com/Shir0o/bnpb/issues/380)) ([998ee66](https://github.com/Shir0o/bnpb/commit/998ee6634424435c12210e8c76ab22fa22ae0048))
+
 ## [1.19.1](https://github.com/Shir0o/bnpb/compare/v1.19.0...v1.19.1) (2026-12-04)
 
 
