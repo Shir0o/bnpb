@@ -44,7 +44,8 @@ Deterministic features (no AI)
   embeddings, no network service.
 • Local MCP server (optional, macOS): When you enable the local MCP
   server in Settings, a user-chosen external MCP client on this Mac can
-  read the Tempo review queue and stage draft resolutions. The server
+  read the Tempo review queue, stage draft resolutions, and dismiss
+  queue candidates. The server
   binds to loopback (127.0.0.1) with a per-install token kept in the
   device key store, runs only while the app is unlocked, and cannot
   write contacts, interaction history, or prayer data. The client is

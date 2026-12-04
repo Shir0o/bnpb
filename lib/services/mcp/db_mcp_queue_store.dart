@@ -94,4 +94,8 @@ class DbMcpQueueStore implements McpQueueStore {
       return {'ok': false, 'error': e.message};
     }
   }
+
+  @override
+  Future<Set<String>> dismissCandidates(List<String> fingerprints) =>
+      _dao.dismissQueueCandidates(fingerprints);
 }

@@ -226,4 +226,45 @@ void main() {
       );
     });
   });
+
+  group('dismissQueueCandidates', () {
+    test('dismisses pending and drafted rows and stamps timestamps', () async {
+      await insertCandidate('fp-p');
+      await insertCandidate('fp-d',
+          occurredAt: DateTime.parse('2026-02-02T10:00:00Z'));
+      await dbHelper.candidateInteractionDao
+          .setStatusByFingerprints(['fp-d'], CandidateStatus.drafted);
+
+      final dismissed = await dbHelper.candidateInteractionDao
+          .dismissQueueCandidates(['fp-p', 'fp-d']);
+
+      expect(dismissed, {'fp-p', 'fp-d'});
+      for (final fp in ['fp-p', 'fp-d']) {
+        final row = await dbHelper.candidateInteractionDao
+            .getCandidateByFingerprint(fp);
+        expect(row?.status, CandidateStatus.dismissed);
+        expect(row?.statusChangedAt, isNotNull);
+      }
+    });
+
+    test('skips unknown and decided fingerprints without tombstoning',
+        () async {
+      await insertCandidate('fp-imported');
+      await dbHelper.candidateInteractionDao
+          .setStatusByFingerprints(['fp-imported'], CandidateStatus.imported);
+
+      final dismissed = await dbHelper.candidateInteractionDao
+          .dismissQueueCandidates(['ghost', 'fp-imported']);
+
+      expect(dismissed, isEmpty);
+      expect(
+        await dbHelper.candidateInteractionDao
+            .getCandidateByFingerprint('ghost'),
+        isNull,
+      );
+      final imported = await dbHelper.candidateInteractionDao
+          .getCandidateByFingerprint('fp-imported');
+      expect(imported?.status, CandidateStatus.imported);
+    });
+  });
 }

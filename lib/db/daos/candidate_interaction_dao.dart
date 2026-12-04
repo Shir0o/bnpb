@@ -216,6 +216,39 @@ class CandidateInteractionDao extends BaseDao {
     });
   }
 
+  /// Dismisses queue rows (pending/drafted, with content) among [fingerprints]
+  /// and returns the fingerprints actually dismissed. Unknown or already
+  /// decided fingerprints are skipped: unlike [setStatusByFingerprints], no
+  /// tombstones are created, so an MCP client cannot invent rows.
+  Future<Set<String>> dismissQueueCandidates(
+    Iterable<String> fingerprints,
+  ) async {
+    final fps = fingerprints.toSet();
+    if (fps.isEmpty) return {};
+    final db = await database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final statusPlaceholders =
+        List.filled(_queueStatuses.length, '?').join(',');
+    final dismissed = <String>{};
+    await db.transaction((txn) async {
+      for (final fingerprint in fps) {
+        final changed = await txn.update(
+          _table,
+          {
+            'status': CandidateStatus.dismissed.name,
+            'statusChangedAt': now,
+            'updatedAt': now,
+          },
+          where: 'fingerprint = ? AND status IN ($statusPlaceholders) '
+              'AND occurredAt IS NOT NULL',
+          whereArgs: [fingerprint, ..._queueStatuses],
+        );
+        if (changed == 1) dismissed.add(fingerprint);
+      }
+    });
+    return dismissed;
+  }
+
   /// Updates the content and status of the row matching [candidate]'s
   /// fingerprint and bumps its `updatedAt`. No-op when the row is unknown so
   /// updates cannot resurrect dismissed candidates.
