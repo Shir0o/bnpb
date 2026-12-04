@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.20.1](https://github.com/Shir0o/bnpb/compare/v1.20.0...v1.20.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **sync:** remove CISA tracker push ([#386](https://github.com/Shir0o/bnpb/issues/386)) ([9c78241](https://github.com/Shir0o/bnpb/commit/9c78241bc404abf0bfdd45541139e9ad4d7f0c85))
+
 ## [1.20.0](https://github.com/Shir0o/bnpb/compare/v1.19.3...v1.20.0) (2026-12-04)
 
 
