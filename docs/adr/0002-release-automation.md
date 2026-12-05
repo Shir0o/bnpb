@@ -20,8 +20,8 @@ We adopt the standardized release pipeline consisting of four core components:
    Automates Play Console uploading for the generated Android App Bundle (`.aab`) to the **internal testing** track.
 3. **Play App Signing**:
    CI signs builds using an upload key stored in encrypted GitHub secrets (`ANDROID_KEYSTORE_BASE64`, `KEY_ALIAS`, `KEY_PASSWORD`, `STORE_PASSWORD`). Google Play verifies the upload key and re-signs binaries for end-user distribution.
-4. **Internal-Track-First Delivery (Draft Status)**:
-   Automated uploads land on the internal testing track with `release_status: "draft"`. This ensures no untested build is prematurely broadcast to testers, while production promotion remains an explicit maintainer action within Google Play Console.
+4. **Internal-Track-First Delivery**:
+   Automated uploads roll out to the internal testing track with `release_status: "completed"`, so internal testers get each release without a manual step. (Originally `"draft"`; changed 2026-12-04 because drafts piled up unpublished.) Production promotion remains an explicit maintainer action within Google Play Console.
 
 ### Key Details & Customizations for BNPB
 
