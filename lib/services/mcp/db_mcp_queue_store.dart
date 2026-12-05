@@ -8,8 +8,8 @@ import 'mcp_queue_tools.dart';
 
 /// DB-backed [McpQueueStore]. The app owns the SQLCipher database; this store
 /// only calls DAO methods and maps rows to compact MCP JSON. It opens no raw
-/// SQL beyond the DAOs, never touches interactions or prayers, and only adds
-/// name-only contacts (it never edits or deletes one).
+/// SQL beyond the DAOs, never touches interactions or prayers, and edits only
+/// a contact's name, nickname, location and stage (plus soft delete).
 class DbMcpQueueStore implements McpQueueStore {
   DbMcpQueueStore(this._dbHelper);
 
@@ -30,8 +30,13 @@ class DbMcpQueueStore implements McpQueueStore {
   Future<List<Map<String, Object?>>> queuePage({
     required int offset,
     required int limit,
+    bool dismissed = false,
   }) async {
-    final rows = await _dao.getQueuePage(offset: offset, limit: limit);
+    final rows = await _dao.getQueuePage(
+      offset: offset,
+      limit: limit,
+      dismissed: dismissed,
+    );
     return rows.map(mcpCandidateRow).toList();
   }
 
@@ -51,7 +56,7 @@ class DbMcpQueueStore implements McpQueueStore {
     final pattern = '%$query%';
     final rows = await db.query(
       'contacts',
-      columns: const ['id', 'firstName', 'lastName', 'nickname', 'stage'],
+      columns: _contactColumns,
       where:
           'deletedAt IS NULL AND (firstName LIKE ? OR lastName LIKE ? OR nickname LIKE ?)',
       whereArgs: [pattern, pattern, pattern],
@@ -71,7 +76,7 @@ class DbMcpQueueStore implements McpQueueStore {
     // Compared in Dart: SQLite's LOWER/LIKE fold ASCII only.
     final live = await db.query(
       'contacts',
-      columns: const ['id', 'firstName', 'lastName', 'nickname', 'stage'],
+      columns: _contactColumns,
       where: 'deletedAt IS NULL',
     );
     for (final row in live) {
@@ -95,6 +100,76 @@ class DbMcpQueueStore implements McpQueueStore {
     };
   }
 
+  static const _contactColumns = [
+    'id',
+    'firstName',
+    'lastName',
+    'nickname',
+    'stage',
+    'location',
+  ];
+
+  Future<Map<String, Object?>?> _liveContact(String id) async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'contacts',
+      columns: _contactColumns,
+      where: 'id = ? AND deletedAt IS NULL',
+      whereArgs: [id],
+    );
+    return rows.isEmpty ? null : _contactRow(rows.single);
+  }
+
+  @override
+  Future<Map<String, Object?>> updateContact({
+    required String id,
+    String? name,
+    String? nickname,
+    String? location,
+    String? stage,
+  }) async {
+    if (await _liveContact(id) == null) {
+      return {'ok': false, 'error': 'Unknown contact id: $id'};
+    }
+    String? orNull(String value) => value.isEmpty ? null : value;
+    final values = <String, Object?>{
+      if (name != null) ...{
+        'firstName': name.split(' ').first,
+        'lastName':
+            name.contains(' ') ? name.substring(name.indexOf(' ') + 1) : null,
+      },
+      if (nickname != null) 'nickname': orNull(nickname),
+      if (location != null) 'location': orNull(location),
+      if (stage != null) 'stage': orNull(stage),
+      'updatedAt': DateTime.now().toUtc().toIso8601String(),
+    };
+    final db = await _dbHelper.database;
+    await db.update(
+      'contacts',
+      values,
+      where: 'id = ? AND deletedAt IS NULL',
+      whereArgs: [id],
+    );
+    return {'ok': true, 'contact': await _liveContact(id)};
+  }
+
+  @override
+  Future<Map<String, Object?>> deleteContact(String id) async {
+    if (await _liveContact(id) == null) {
+      return {'ok': false, 'error': 'Unknown contact id: $id'};
+    }
+    await _dbHelper.contactDao.deleteContact(id);
+    return {'ok': true, 'id': id};
+  }
+
+  @override
+  Future<List<String>> listLocations() =>
+      _dbHelper.contactDao.getDistinctLocations();
+
+  @override
+  Future<Set<String>> restoreCandidates(List<String> fingerprints) =>
+      _dao.restoreDismissedCandidates(fingerprints);
+
   Map<String, Object?> _contactRow(Map<String, Object?> row) {
     final displayName = [
       row['firstName'] ?? '',
@@ -109,6 +184,7 @@ class DbMcpQueueStore implements McpQueueStore {
           ? displayName
           : (row['nickname'] as String? ?? ''),
       'stage': row['stage'],
+      'location': row['location'],
     };
   }
 

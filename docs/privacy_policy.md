@@ -47,9 +47,10 @@ BNPB provides options to keep your data safe across devices:
   platform secure store. The server rejects missing or wrong tokens, browser
   origins, non-loopback hosts, and oversized requests.
 - **Least privilege.** MCP clients can read the Tempo review queue, stage
-  draft resolutions, dismiss queue candidates, and add a name-only contact
-  for someone who has none (it syncs like any contact you add). They cannot
-  edit or delete contacts or write interaction history or prayer data, and
+  draft resolutions, dismiss or restore queue candidates, and add, rename,
+  set the nickname, location or stage of, or delete a contact (changes sync
+  like any edit you make). They cannot read or write a contact's email,
+  phone or notes, or write interaction history or prayer data, and
   staging does not create an Interaction; you apply the drafted batch in BNPB.
 - **The client is outside BNPB's boundary.** A local MCP client receives the
   data you request and may send it to its own model provider, including a

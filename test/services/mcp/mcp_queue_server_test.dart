@@ -21,6 +21,7 @@ class _FakeStore implements McpQueueStore {
   Future<List<Map<String, Object?>>> queuePage({
     required int offset,
     required int limit,
+    bool dismissed = false,
   }) async =>
       rows.skip(offset).take(limit).toList();
 
@@ -67,6 +68,29 @@ class _FakeStore implements McpQueueStore {
   @override
   Future<Map<String, Object?>> createContact(String name) async =>
       {'id': 'new', 'name': name, 'stage': null, 'created': true};
+
+  @override
+  Future<Set<String>> restoreCandidates(List<String> fingerprints) async => {};
+
+  @override
+  Future<Map<String, Object?>> updateContact({
+    required String id,
+    String? name,
+    String? nickname,
+    String? location,
+    String? stage,
+  }) async =>
+      {
+        'ok': true,
+        'contact': {'id': id, 'name': name, 'location': location}
+      };
+
+  @override
+  Future<Map<String, Object?>> deleteContact(String id) async =>
+      {'ok': true, 'id': id};
+
+  @override
+  Future<List<String>> listLocations() async => const ['Santa Ana'];
 }
 
 void main() {
@@ -167,6 +191,10 @@ void main() {
           'stage_candidate_resolution',
           'dismiss_candidates',
           'create_contact',
+          'restore_candidates',
+          'update_contact',
+          'delete_contact',
+          'list_locations',
         ]),
       );
       // Read/stage only: no apply/undo/write tools are offered.

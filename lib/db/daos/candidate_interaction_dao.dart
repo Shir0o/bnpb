@@ -82,19 +82,23 @@ class CandidateInteractionDao extends BaseDao {
     return rows.map(_fromRow).toList();
   }
 
-  /// A page of the review queue (pending and drafted), newest first. Migrated
-  /// tombstones (imported/dismissed) carry no occurredAt and are excluded.
-  /// Stable secondary sort on fingerprint so page boundaries are deterministic.
+  /// A page of the review queue (pending and drafted), or of dismissed rows
+  /// when [dismissed] is true, newest first. Migrated tombstones carry no
+  /// occurredAt and are excluded. Stable secondary sort on fingerprint so
+  /// page boundaries are deterministic.
   Future<List<CandidateInteraction>> getQueuePage({
     required int offset,
     required int limit,
+    bool dismissed = false,
   }) async {
     final db = await database;
-    final placeholders = List.filled(_queueStatuses.length, '?').join(',');
+    final statuses =
+        dismissed ? [CandidateStatus.dismissed.name] : _queueStatuses;
+    final placeholders = List.filled(statuses.length, '?').join(',');
     final rows = await db.query(
       _table,
       where: 'status IN ($placeholders) AND occurredAt IS NOT NULL',
-      whereArgs: _queueStatuses,
+      whereArgs: statuses,
       orderBy: 'occurredAt DESC, fingerprint ASC',
       limit: limit,
       offset: offset,
@@ -247,6 +251,34 @@ class CandidateInteractionDao extends BaseDao {
       }
     });
     return dismissed;
+  }
+
+  /// Returns dismissed rows with content among [fingerprints] to `pending` and
+  /// returns the fingerprints restored. Other rows are skipped.
+  Future<Set<String>> restoreDismissedCandidates(
+    Iterable<String> fingerprints,
+  ) async {
+    final fps = fingerprints.toSet();
+    if (fps.isEmpty) return {};
+    final db = await database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final restored = <String>{};
+    await db.transaction((txn) async {
+      for (final fingerprint in fps) {
+        final changed = await txn.update(
+          _table,
+          {
+            'status': CandidateStatus.pending.name,
+            'statusChangedAt': now,
+            'updatedAt': now,
+          },
+          where: 'fingerprint = ? AND status = ? AND occurredAt IS NOT NULL',
+          whereArgs: [fingerprint, CandidateStatus.dismissed.name],
+        );
+        if (changed == 1) restored.add(fingerprint);
+      }
+    });
+    return restored;
   }
 
   /// Updates the content and status of the row matching [candidate]'s
