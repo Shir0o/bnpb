@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.23.0](https://github.com/Shir0o/bnpb/compare/v1.22.1...v1.23.0) (2026-12-05)
+
+
+### Features
+
+* **mcp:** add contact edit, delete, locations and restore tools ([#397](https://github.com/Shir0o/bnpb/issues/397)) ([19b903c](https://github.com/Shir0o/bnpb/commit/19b903c15e8401c43a20fb2cd97fd8e2396b8fa1))
+
 ## [1.22.1](https://github.com/Shir0o/bnpb/compare/v1.22.0...v1.22.1) (2026-12-05)
 
 
