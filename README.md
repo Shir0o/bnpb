@@ -21,7 +21,7 @@ while offering analytics and export tooling.
   recommendations, and scripture-reference parsing are deterministic
   on-device rules, not model inference. An optional local MCP server
   (macOS) lets a user-chosen external MCP client read the Tempo review
-  queue; the app can guarantee the local transport only, not what that
+  queue, stage drafts, and add name-only contacts; the app can guarantee the local transport only, not what that
   client does with the response.
 - With Google Drive sync on, BNPB checks and uploads to your Drive sync folder
   about every 10 seconds while the app is open in the foreground, and never in

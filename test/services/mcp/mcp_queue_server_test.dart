@@ -63,6 +63,10 @@ class _FakeStore implements McpQueueStore {
     final known = rows.map((r) => r['fingerprint']).toSet();
     return fingerprints.where(known.contains).toSet();
   }
+
+  @override
+  Future<Map<String, Object?>> createContact(String name) async =>
+      {'id': 'new', 'name': name, 'stage': null, 'created': true};
 }
 
 void main() {
@@ -145,7 +149,7 @@ void main() {
       expect(response['result'], isEmpty);
     });
 
-    test('tools/list exposes the read/stage/dismiss tools', () async {
+    test('tools/list exposes the read/stage/dismiss/create tools', () async {
       final response = await post({
         'jsonrpc': '2.0',
         'id': 3,
@@ -162,6 +166,7 @@ void main() {
           'search_contacts',
           'stage_candidate_resolution',
           'dismiss_candidates',
+          'create_contact',
         ]),
       );
       // Read/stage only: no apply/undo/write tools are offered.

@@ -135,6 +135,76 @@ void main() {
     expect(counts, {'pending': 1, 'drafted': 0});
   });
 
+  group('create_contact', () {
+    test('creates a name-only contact usable for staging and search', () async {
+      await insertCandidate('fp-new');
+
+      final result =
+          await tools.call('create_contact', {'name': '  Mary   Wilson '});
+      expect(result['created'], true);
+      expect(result['name'], 'Mary Wilson');
+      final id = result['id']! as String;
+
+      final row =
+          (await db.query('contacts', where: 'id = ?', whereArgs: [id])).single;
+      expect(row['firstName'], 'Mary');
+      expect(row['lastName'], 'Wilson');
+      expect(row['updatedAt'], isNotNull);
+
+      final found = await tools.call('search_contacts', {'query': 'wilson'});
+      expect((found['contacts']! as List).single['id'], id);
+
+      final staged = await tools.call('stage_candidate_resolution', {
+        'fingerprint': 'fp-new',
+        'contactIds': [id],
+      });
+      expect(staged['ok'], true);
+    });
+
+    test('single-word names have no last name', () async {
+      final result = await tools.call('create_contact', {'name': 'Diego'});
+      final row = (await db
+              .query('contacts', where: 'id = ?', whereArgs: [result['id']]))
+          .single;
+      expect(row['firstName'], 'Diego');
+      expect(row['lastName'], isNull);
+    });
+
+    test('returns the existing contact for a case-insensitive name match',
+        () async {
+      await insertContact('c-mary', first: 'Mary', last: 'Wilson');
+
+      final result =
+          await tools.call('create_contact', {'name': 'mary wilson'});
+      expect(result['created'], false);
+      expect(result['id'], 'c-mary');
+      expect(await db.query('contacts'), hasLength(1));
+    });
+
+    test('ignores soft-deleted contacts when matching', () async {
+      await insertContact('c-gone', first: 'Jin');
+      await db.update('contacts', {'deletedAt': '2026-02-01T00:00:00.000Z'});
+
+      final result = await tools.call('create_contact', {'name': 'Jin'});
+      expect(result['created'], true);
+      expect(result['id'], isNot('c-gone'));
+    });
+
+    test('rejects empty, blank, missing and non-string names', () async {
+      for (final args in <Map<String, Object?>>[
+        {'name': ''},
+        {'name': '   '},
+        {},
+        {'name': 42},
+        {'name': 'x' * (McpQueueTools.maxContactNameLength + 1)},
+      ]) {
+        final result = await tools.call('create_contact', args);
+        expect(result['error'], isA<String>(), reason: '$args');
+      }
+      expect(await db.query('contacts'), isEmpty);
+    });
+  });
+
   test('candidate returns null for unknown fingerprints', () async {
     await insertCandidate('fp-known');
     expect((await store.candidate('fp-known'))?['fingerprint'], 'fp-known');
