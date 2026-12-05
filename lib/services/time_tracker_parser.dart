@@ -10,6 +10,10 @@ class TimeTrackerParser {
   /// Parses time tracking CSV content and extracts [CandidateInteraction]s
   /// for records tagged with "Contact".
   ///
+  /// The CSV needs a header row with at least `activity name`, `time started`
+  /// and `record tags`; `comment` and `duration minutes` are optional. A row is
+  /// read only when `record tags` contains `contact`.
+  ///
   /// [markers] are the comment prefixes that signal a contact name follows
   /// (default `w/` and `with `). When a marker is present, only text after it
   /// is scanned for names. When no marker is present, the whole comment is
