@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.22.1](https://github.com/Shir0o/bnpb/compare/v1.22.0...v1.22.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ui:** make export options sheet responsive at small sizes ([#395](https://github.com/Shir0o/bnpb/issues/395)) ([d50362f](https://github.com/Shir0o/bnpb/commit/d50362fad02465cbae0bb8c15ca969e37720075b))
+
 ## [1.22.0](https://github.com/Shir0o/bnpb/compare/v1.21.1...v1.22.0) (2026-12-05)
 
 
