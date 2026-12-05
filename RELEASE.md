@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.21.1](https://github.com/Shir0o/bnpb/compare/v1.21.0...v1.21.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **settings:** keep the title and generalize time tracking copy ([#389](https://github.com/Shir0o/bnpb/issues/389)) ([9ac7c80](https://github.com/Shir0o/bnpb/commit/9ac7c800940753a90b0e92d37862bfa2cb874d1e))
+
 ## [1.21.0](https://github.com/Shir0o/bnpb/compare/v1.20.1...v1.21.0) (2026-12-05)
 
 
