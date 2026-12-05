@@ -64,7 +64,7 @@ void main() {
     expect(counts, {'pending': 1, 'drafted': 1});
   });
 
-  test('search_contacts returns id, name, stage only — never notes or email',
+  test('search_contacts returns id, name, stage, location — never notes or email',
       () async {
     await insertContact('c1', first: 'Abel', last: 'Mbeki');
     final contacts = await store.searchContacts(query: 'abel', limit: 5);
@@ -73,7 +73,7 @@ void main() {
     expect(row['id'], 'c1');
     expect(row['name'], 'Abel Mbeki');
     expect(row['stage'], 'Regular contact');
-    expect(row.keys.toSet(), {'id', 'name', 'stage'});
+    expect(row.keys.toSet(), {'id', 'name', 'stage', 'location'});
     final encoded = await tools.call('search_contacts', {'query': 'abel'});
     final text = (encoded as Map)['contacts'] as List;
     expect(text, isNotEmpty);
@@ -203,6 +203,105 @@ void main() {
       }
       expect(await db.query('contacts'), isEmpty);
     });
+  });
+
+  group('update_contact', () {
+    test('renames and sets location without touching private fields', () async {
+      await insertContact('c-1', first: 'Mark', last: 'F');
+
+      final result = await tools.call('update_contact', {
+        'id': 'c-1',
+        'name': ' Mark   Fan ',
+        'location': 'Newport Beach',
+        'stage': 'Regular contact',
+      });
+      expect(result['ok'], true);
+      expect(result['contact'], {
+        'id': 'c-1',
+        'name': 'Mark Fan',
+        'stage': 'Regular contact',
+        'location': 'Newport Beach',
+      });
+
+      final row = (await db.query('contacts')).single;
+      expect(row['lastName'], 'Fan');
+      expect(row['notes'], 'private notes');
+      expect(row['email'], 'abe@example.com');
+      expect(row['updatedAt'], isNot('2026-01-01T00:00:00.000Z'));
+      expect(await tools.call('list_locations', {}), {
+        'locations': ['Newport Beach'],
+      });
+    });
+
+    test('single-word name clears the last name; empty string clears location',
+        () async {
+      await insertContact('c-1', first: 'Eli', last: 'X');
+      await db.update('contacts', {'location': 'Somewhere'});
+
+      await tools.call('update_contact', {
+        'id': 'c-1',
+        'name': 'Eli',
+        'location': '',
+      });
+      final row = (await db.query('contacts')).single;
+      expect(row['firstName'], 'Eli');
+      expect(row['lastName'], isNull);
+      expect(row['location'], isNull);
+    });
+
+    test('rejects unknown ids, bad stages and empty updates', () async {
+      await insertContact('c-1');
+      for (final args in <Map<String, Object?>>[
+        {'id': 'ghost', 'location': 'X'},
+        {'id': 'c-1', 'stage': 'Best friend'},
+        {'id': 'c-1'},
+        {'id': 'c-1', 'name': '  '},
+        {'id': 'c-1', 'location': 7},
+        {'location': 'X'},
+      ]) {
+        final result = await tools.call('update_contact', args);
+        expect(result['ok'] == true, false, reason: '$args');
+      }
+      expect((await db.query('contacts')).single['updatedAt'],
+          '2026-01-01T00:00:00.000Z');
+    });
+  });
+
+  group('delete_contact', () {
+    test('soft-deletes a live contact once', () async {
+      await insertContact('c-1');
+
+      expect((await tools.call('delete_contact', {'id': 'c-1'}))['ok'], true);
+      expect((await db.query('contacts')).single['deletedAt'], isNotNull);
+      expect(
+        (await tools.call('search_contacts', {'query': 'Abe'}))['contacts'],
+        isEmpty,
+      );
+      expect((await tools.call('delete_contact', {'id': 'c-1'}))['ok'], false);
+    });
+  });
+
+  test('restore_candidates returns dismissed rows to pending', () async {
+    await insertCandidate('fp-1');
+    await insertCandidate('fp-2');
+    await tools.call('dismiss_candidates', {
+      'fingerprints': ['fp-1'],
+    });
+
+    final dismissed = await tools.call('list_candidates', {'dismissed': true});
+    expect(
+      (dismissed['candidates']! as List).map((r) => (r as Map)['fingerprint']),
+      ['fp-1'],
+    );
+
+    final result = await tools.call('restore_candidates', {
+      'fingerprints': ['fp-1', 'fp-2', 'ghost'],
+    });
+    expect(result, {
+      'restored': 1,
+      'skipped': ['fp-2', 'ghost'],
+    });
+    expect(await store.queueCounts(), {'pending': 2, 'drafted': 0});
   });
 
   test('candidate returns null for unknown fingerprints', () async {

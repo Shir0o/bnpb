@@ -133,6 +133,7 @@ class _QuietStore implements McpQueueStore {
   Future<List<Map<String, Object?>>> queuePage({
     required int offset,
     required int limit,
+    bool dismissed = false,
   }) async =>
       const [];
 
@@ -161,4 +162,27 @@ class _QuietStore implements McpQueueStore {
   @override
   Future<Map<String, Object?>> createContact(String name) async =>
       {'id': 'new', 'name': name, 'stage': null, 'created': true};
+
+  @override
+  Future<Set<String>> restoreCandidates(List<String> fingerprints) async => {};
+
+  @override
+  Future<Map<String, Object?>> updateContact({
+    required String id,
+    String? name,
+    String? nickname,
+    String? location,
+    String? stage,
+  }) async =>
+      {
+        'ok': true,
+        'contact': {'id': id, 'name': name, 'location': location}
+      };
+
+  @override
+  Future<Map<String, Object?>> deleteContact(String id) async =>
+      {'ok': true, 'id': id};
+
+  @override
+  Future<List<String>> listLocations() async => const ['Santa Ana'];
 }

@@ -44,11 +44,13 @@ Deterministic features (no AI)
   embeddings, no network service.
 • Local MCP server (optional, macOS): When you enable the local MCP
   server in Settings, a user-chosen external MCP client on this Mac can
-  read the Tempo review queue, stage draft resolutions, dismiss queue
-  candidates, and add name-only contacts. The server
+  read the Tempo review queue, stage draft resolutions, dismiss or restore
+  queue candidates, and add, rename, locate, re-stage or delete contacts.
+  The server
   binds to loopback (127.0.0.1) with a per-install token kept in the
   device key store, runs only while the app is unlocked, and cannot
-  edit or delete contacts or write interaction history or prayer data.
+  read or write contact email, phone or notes, or write interaction
+  history or prayer data.
   The client is
   outside BNPB's boundary: it receives the data you request and may
   send it to its own model provider, including a cloud AI service. BNPB

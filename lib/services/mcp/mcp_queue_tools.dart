@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../models/candidate_interaction.dart';
+import '../../models/contact_stage.dart';
 
 /// What the MCP queue tools may read or stage. The app's DAOs are the only
 /// implementation; tests inject a fake. Keeps tool code free of SQL.
@@ -8,17 +9,20 @@ abstract class McpQueueStore {
   /// Counts for `pending` and `drafted` (other statuses are not the queue).
   Future<Map<String, int>> queueCounts();
 
-  /// A page of queue rows, newest first, already in compact MCP shape.
+  /// A page of queue rows (or dismissed rows when [dismissed]), newest
+  /// first, already in compact MCP shape.
   Future<List<Map<String, Object?>>> queuePage({
     required int offset,
     required int limit,
+    bool dismissed = false,
   });
 
   /// One compact queue row, or null when the fingerprint is unknown or has no
   /// content (decided tombstones are not surfaced).
   Future<Map<String, Object?>?> candidate(String fingerprint);
 
-  /// Minimal contact matches: id, display name, stage. No notes, email, phone.
+  /// Minimal contact matches: id, display name, stage, location. No notes,
+  /// email, phone.
   Future<List<Map<String, Object?>>> searchContacts({
     required String query,
     required int limit,
@@ -41,15 +45,38 @@ abstract class McpQueueStore {
   /// contact whose display name matches [name] (case-insensitive). Returns
   /// `{"id", "name", "stage", "created"}`.
   Future<Map<String, Object?>> createContact(String name);
+
+  /// Returns dismissed rows among [fingerprints] to pending; returns those
+  /// restored. Unknown or not-dismissed fingerprints are skipped.
+  Future<Set<String>> restoreCandidates(List<String> fingerprints);
+
+  /// Updates only the given fields of a live contact. A null argument leaves
+  /// the field unchanged; an empty string clears it (except [name]). Returns
+  /// `{"ok": true, "contact": {...}}` or `{"ok": false, "error": ...}`.
+  Future<Map<String, Object?>> updateContact({
+    required String id,
+    String? name,
+    String? nickname,
+    String? location,
+    String? stage,
+  });
+
+  /// Soft-deletes a live contact (synced as a tombstone). Returns
+  /// `{"ok": true, "id": ...}` or `{"ok": false, "error": ...}`.
+  Future<Map<String, Object?>> deleteContact(String id);
+
+  /// Distinct non-empty locations across live contacts, for consistent
+  /// spelling when setting a location.
+  Future<List<String>> listLocations();
 }
 
 /// Read/stage MCP tool surface for the synced Tempo review queue.
 ///
-/// Read-only except [stageResolution] and [dismissCandidates], which write
-/// only to queue rows (drafted/dismissed status), and `create_contact`,
-/// which adds a name-only contact so a staged row can reference it. It never
-/// creates interactions, edits or deletes contacts, runs raw SQL, or exports
-/// data. Applying drafts stays the in-app staging sheet.
+/// Queue writes change only queue status (drafted/dismissed/pending).
+/// Contact writes cover name, nickname, location and stage, plus soft
+/// delete; email, phone and notes are never read or written. It never
+/// creates interactions, runs raw SQL, or exports data. Applying drafts
+/// stays the in-app staging sheet.
 class McpQueueTools {
   McpQueueTools(this._store);
 
@@ -72,10 +99,13 @@ class McpQueueTools {
         {
           'name': 'list_candidates',
           'description':
-              'Lists review-queue candidates, newest first. Compact rows; paginate with offset/limit.',
+              'Lists review-queue candidates (pending and drafted), newest first. '
+                  'Pass dismissed=true to list dismissed rows instead. '
+                  'Compact rows; paginate with offset/limit.',
           'inputSchema': {
             'type': 'object',
             'properties': {
+              'dismissed': {'type': 'boolean', 'default': false},
               'offset': {'type': 'integer', 'minimum': 0, 'default': 0},
               'limit': {
                 'type': 'integer',
@@ -177,7 +207,70 @@ class McpQueueTools {
             'required': ['name'],
           },
         },
+        {
+          'name': 'restore_candidates',
+          'description':
+              'Undoes dismiss_candidates: returns dismissed candidates to pending. '
+                  'Fingerprints that are unknown or not dismissed are returned as skipped.',
+          'inputSchema': _fingerprintsSchema,
+        },
+        {
+          'name': 'update_contact',
+          'description': 'Updates a contact\'s name (first word = first name, rest = last name), '
+              'nickname, location or stage. Omitted fields are unchanged; an empty '
+              'string clears nickname, location or stage. Stage must be one of: '
+              '${_stageLabels.join(', ')}. Use list_locations for existing spellings.',
+          'inputSchema': {
+            'type': 'object',
+            'properties': {
+              'id': {'type': 'string'},
+              'name': {
+                'type': 'string',
+                'minLength': 1,
+                'maxLength': maxContactNameLength,
+              },
+              'nickname': {'type': 'string'},
+              'location': {'type': 'string'},
+              'stage': {'type': 'string'},
+            },
+            'required': ['id'],
+          },
+        },
+        {
+          'name': 'delete_contact',
+          'description':
+              'Soft-deletes a contact by id (synced to other devices as a deletion). '
+                  'Remove it from staged candidates first, or their import will fail.',
+          'inputSchema': {
+            'type': 'object',
+            'properties': {
+              'id': {'type': 'string'},
+            },
+            'required': ['id'],
+          },
+        },
+        {
+          'name': 'list_locations',
+          'description':
+              'Distinct locations already used on contacts, for consistent spelling.',
+          'inputSchema': {'type': 'object', 'properties': {}},
+        },
       ];
+
+  static const _fingerprintsSchema = {
+    'type': 'object',
+    'properties': {
+      'fingerprints': {
+        'type': 'array',
+        'items': {'type': 'string'},
+        'minItems': 1,
+        'maxItems': maxPageLimit,
+      },
+    },
+    'required': ['fingerprints'],
+  };
+
+  static final _stageLabels = ContactStage.values.map((s) => s.label).toList();
 
   /// Runs one tool call. Returns the JSON-encodable result object; a
   /// validation problem is reported as `{"error": ...}` inside the result
@@ -201,9 +294,14 @@ class McpQueueTools {
           maxPageLimit,
           defaultPageLimit,
         );
+        final dismissedArg = args['dismissed'];
+        if (dismissedArg != null && dismissedArg is! bool) {
+          return {'error': 'dismissed must be a boolean.'};
+        }
         final rows = await _store.queuePage(
           offset: (args['offset'] as int?) ?? 0,
           limit: limit,
+          dismissed: dismissedArg == true,
         );
         return {'candidates': rows, 'count': rows.length};
       case 'get_candidate':
@@ -231,22 +329,9 @@ class McpQueueTools {
       case 'stage_candidate_resolution':
         return _stage(args);
       case 'dismiss_candidates':
-        final raw = args['fingerprints'];
-        if (raw is! List ||
-            raw.isEmpty ||
-            raw.length > maxPageLimit ||
-            raw.any((fp) => fp is! String || fp.isEmpty)) {
-          return {
-            'error': 'fingerprints must be 1-$maxPageLimit non-empty strings.',
-          };
-        }
-        final requested = List<String>.from(raw);
-        final dismissed = await _store.dismissCandidates(requested);
-        return {
-          'dismissed': dismissed.length,
-          'skipped':
-              requested.where((fp) => !dismissed.contains(fp)).toSet().toList(),
-        };
+        return _byFingerprints(args, 'dismissed', _store.dismissCandidates);
+      case 'restore_candidates':
+        return _byFingerprints(args, 'restored', _store.restoreCandidates);
       case 'create_contact':
         final raw = args['name'];
         final contactName =
@@ -258,9 +343,82 @@ class McpQueueTools {
           };
         }
         return _store.createContact(contactName);
+      case 'update_contact':
+        return _updateContact(args);
+      case 'delete_contact':
+        final id = args['id'];
+        if (id is! String || id.isEmpty) {
+          return {'error': 'An id string is required.'};
+        }
+        return _store.deleteContact(id);
+      case 'list_locations':
+        return {'locations': await _store.listLocations()};
       default:
         return {'error': 'Unknown tool: $name'};
     }
+  }
+
+  Future<Map<String, Object?>> _byFingerprints(
+    Map<String, Object?> args,
+    String resultKey,
+    Future<Set<String>> Function(List<String>) apply,
+  ) async {
+    final raw = args['fingerprints'];
+    if (raw is! List ||
+        raw.isEmpty ||
+        raw.length > maxPageLimit ||
+        raw.any((fp) => fp is! String || fp.isEmpty)) {
+      return {
+        'error': 'fingerprints must be 1-$maxPageLimit non-empty strings.',
+      };
+    }
+    final requested = List<String>.from(raw);
+    final done = await apply(requested);
+    return {
+      resultKey: done.length,
+      'skipped': requested.where((fp) => !done.contains(fp)).toSet().toList(),
+    };
+  }
+
+  Future<Map<String, Object?>> _updateContact(Map<String, Object?> args) async {
+    final id = args['id'];
+    if (id is! String || id.isEmpty) {
+      return {'error': 'An id string is required.'};
+    }
+    for (final field in const ['name', 'nickname', 'location', 'stage']) {
+      final value = args[field];
+      if (value != null && value is! String) {
+        return {'error': '$field must be a string.'};
+      }
+    }
+    final rawName = args['name'] as String?;
+    final name = rawName?.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (name != null && (name.isEmpty || name.length > maxContactNameLength)) {
+      return {
+        'error':
+            'name must be a non-empty string of at most $maxContactNameLength characters.',
+      };
+    }
+    final stage = (args['stage'] as String?)?.trim();
+    if (stage != null &&
+        stage.isNotEmpty &&
+        ContactStage.tryParse(stage) == null) {
+      return {'error': 'stage must be one of: ${_stageLabels.join(', ')}.'};
+    }
+    final nickname = (args['nickname'] as String?)?.trim();
+    final location = (args['location'] as String?)?.trim();
+    if (name == null && nickname == null && location == null && stage == null) {
+      return {
+        'error': 'Give at least one of name, nickname, location or stage.',
+      };
+    }
+    return _store.updateContact(
+      id: id,
+      name: name,
+      nickname: nickname,
+      location: location,
+      stage: stage,
+    );
   }
 
   Future<Map<String, Object?>> _stage(Map<String, Object?> args) async {
