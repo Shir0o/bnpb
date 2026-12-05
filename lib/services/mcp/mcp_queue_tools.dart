@@ -36,14 +36,20 @@ abstract class McpQueueStore {
   /// Dismisses queue rows among [fingerprints]; returns those dismissed.
   /// Unknown or already decided fingerprints are skipped.
   Future<Set<String>> dismissCandidates(List<String> fingerprints);
+
+  /// Creates a name-only contact, or returns the existing non-deleted
+  /// contact whose display name matches [name] (case-insensitive). Returns
+  /// `{"id", "name", "stage", "created"}`.
+  Future<Map<String, Object?>> createContact(String name);
 }
 
 /// Read/stage MCP tool surface for the synced Tempo review queue.
 ///
 /// Read-only except [stageResolution] and [dismissCandidates], which write
-/// only to queue rows (drafted/dismissed status). It never creates
-/// interactions, touches contacts, runs raw SQL, or exports data. Applying
-/// drafts stays the in-app staging sheet.
+/// only to queue rows (drafted/dismissed status), and `create_contact`,
+/// which adds a name-only contact so a staged row can reference it. It never
+/// creates interactions, edits or deletes contacts, runs raw SQL, or exports
+/// data. Applying drafts stays the in-app staging sheet.
 class McpQueueTools {
   McpQueueTools(this._store);
 
@@ -51,6 +57,7 @@ class McpQueueTools {
   static const maxContactSearchLimit = 20;
   static const defaultPageLimit = 50;
   static const defaultSearchLimit = 10;
+  static const maxContactNameLength = 200;
 
   final McpQueueStore _store;
 
@@ -150,6 +157,26 @@ class McpQueueTools {
             'required': ['fingerprints'],
           },
         },
+        {
+          'name': 'create_contact',
+          'description':
+              'Creates a BNPB contact from a name only (first word = first name, '
+                  'rest = last name) for people with no existing contact. If a '
+                  'contact with the same name already exists (case-insensitive), '
+                  'returns it with created=false instead of adding a duplicate. '
+                  'The returned id works in stage_candidate_resolution.',
+          'inputSchema': {
+            'type': 'object',
+            'properties': {
+              'name': {
+                'type': 'string',
+                'minLength': 1,
+                'maxLength': maxContactNameLength,
+              },
+            },
+            'required': ['name'],
+          },
+        },
       ];
 
   /// Runs one tool call. Returns the JSON-encodable result object; a
@@ -220,6 +247,17 @@ class McpQueueTools {
           'skipped':
               requested.where((fp) => !dismissed.contains(fp)).toSet().toList(),
         };
+      case 'create_contact':
+        final raw = args['name'];
+        final contactName =
+            raw is String ? raw.trim().replaceAll(RegExp(r'\s+'), ' ') : '';
+        if (contactName.isEmpty || contactName.length > maxContactNameLength) {
+          return {
+            'error':
+                'name must be a non-empty string of at most $maxContactNameLength characters.',
+          };
+        }
+        return _store.createContact(contactName);
       default:
         return {'error': 'Unknown tool: $name'};
     }

@@ -110,8 +110,8 @@ class _McpSettingsPaneState extends State<McpSettingsPane> {
         const SizedBox(height: 6),
         Text(
           'Let a local MCP client on this Mac read the Tempo review queue, '
-          'stage draft resolutions, and dismiss candidates. Applying drafts '
-          'still happens in BNPB.',
+          'stage draft resolutions, dismiss candidates, and add name-only '
+          'contacts. Applying drafts still happens in BNPB.',
           style: TextStyle(fontSize: 12.5, color: colorScheme.secondaryText),
         ),
         const SizedBox(height: 16),

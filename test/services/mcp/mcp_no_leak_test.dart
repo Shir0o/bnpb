@@ -157,4 +157,8 @@ class _QuietStore implements McpQueueStore {
 
   @override
   Future<Set<String>> dismissCandidates(List<String> fingerprints) async => {};
+
+  @override
+  Future<Map<String, Object?>> createContact(String name) async =>
+      {'id': 'new', 'name': name, 'stage': null, 'created': true};
 }

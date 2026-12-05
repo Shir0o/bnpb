@@ -1,6 +1,6 @@
 # BNPB Domain Context & Glossary
 
-BNPB is an offline-first personal relationship companion built with Flutter. It helps users maintain relational context, reminders, prayer requests, and interaction histories while preserving strict user privacy with on-device encryption. BNPB contains no in-app AI; an optional local MCP server exposes read/stage-only access to a user-chosen external MCP client.
+BNPB is an offline-first personal relationship companion built with Flutter. It helps users maintain relational context, reminders, prayer requests, and interaction histories while preserving strict user privacy with on-device encryption. BNPB contains no in-app AI; an optional local MCP server exposes read/stage access (plus name-only contact creation) to a user-chosen external MCP client.
 
 ## Language
 
@@ -32,7 +32,7 @@ The local SQLite database encrypted with 256-bit AES cipher, with keys secured v
 _Avoid_: Local cache, unencrypted DB
 
 **Local MCP server**:
-The app-hosted loopback server (macOS, behind the unlock gate) that serves a user-chosen external MCP client read and stage-draft tools over the Tempo review queue. It never holds the database key or opens the database, and staging never writes relationship history.
+The app-hosted loopback server (macOS, behind the unlock gate) that serves a user-chosen external MCP client read and stage-draft tools over the Tempo review queue, plus `create_contact` for name-only contacts a staged row needs. It never holds the database key or opens the database, never edits or deletes contacts, and staging never writes relationship history.
 _Avoid_: Cloud AI, in-app AI, embedded model
 
 
