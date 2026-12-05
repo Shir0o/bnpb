@@ -142,6 +142,21 @@ class _ExportOptionsSheetState extends State<ExportOptionsSheet> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        // On tall sheets the action footer stays pinned; on short viewports
+        // (small phones, large text) it joins the scrollable content so the
+        // field list is never crushed to zero height.
+        final pinFooter = constraints.maxHeight >= 620;
+        final divider = Divider(
+          height: 1,
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+        );
+        final footer = _isExporting
+            ? const LinearProgressIndicator()
+            : _buildActionButtons(
+                context,
+                constraints.maxWidth - (pinFooter ? 40 : 48),
+              );
+
         return SafeArea(
           child: Padding(
             padding: EdgeInsets.only(bottom: bottomInset),
@@ -152,7 +167,7 @@ class _ExportOptionsSheetState extends State<ExportOptionsSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 48, 24, 0),
+                    padding: const EdgeInsets.fromLTRB(24, 16, 16, 0),
                     child: Row(
                       children: [
                         Expanded(
@@ -169,21 +184,19 @@ class _ExportOptionsSheetState extends State<ExportOptionsSheet> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 12),
                   Flexible(
-                    child: Padding(
+                    child: SingleChildScrollView(
                       padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: ListView(
-                        padding: EdgeInsets.zero,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          const SizedBox(height: 8),
                           Text(
-                            'Choose which details to include. CSV/PDF/JSON exports remain '
-                            'on device until you share them. Encrypted archives require a '
-                            'passphrase and bundle the selected fields inside AES-secured '
-                            'ZIP data.',
-                            style: theme.textTheme.bodyMedium,
+                            'Select fields to include. Exports stay on your '
+                            'device until you share them.',
+                            style: theme.textTheme.bodySmall,
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 8),
                           ...ExportService.availableFields.map((field) {
                             final selected = _selectedFields.contains(field.id);
                             return CheckboxListTile(
@@ -198,13 +211,17 @@ class _ExportOptionsSheetState extends State<ExportOptionsSheet> {
                               controlAffinity: ListTileControlAffinity.leading,
                             );
                           }),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 8),
                           TextField(
                             controller: _passphraseController,
                             enabled: !_isExporting,
                             decoration: const InputDecoration(
                               labelText: 'Encrypted archive passphrase',
                               hintText: 'Use a phrase you can remember',
+                              helperText:
+                                  'Required to bundle selected fields into an '
+                                  'AES-secured ZIP.',
+                              helperMaxLines: 2,
                             ),
                           ),
                           if (_error != null) ...[
@@ -214,63 +231,159 @@ class _ExportOptionsSheetState extends State<ExportOptionsSheet> {
                               style: TextStyle(color: theme.colorScheme.error),
                             ),
                           ],
+                          if (!pinFooter) ...[
+                            const SizedBox(height: 12),
+                            divider,
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child: footer,
+                            ),
+                          ],
                         ],
                       ),
                     ),
                   ),
-                  SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-                      child: _isExporting
-                          ? const LinearProgressIndicator()
-                          : Column(
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: OutlinedButton.icon(
-                                        onPressed: _exportCsv,
-                                        icon: const Icon(
-                                          Icons.table_chart_outlined,
-                                        ),
-                                        label: const Text('Export CSV'),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: OutlinedButton.icon(
-                                        onPressed: _exportPdf,
-                                        icon: const Icon(
-                                          Icons.picture_as_pdf_outlined,
-                                        ),
-                                        label: const Text('Export PDF'),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                OutlinedButton.icon(
-                                  onPressed: _exportJson,
-                                  icon: const Icon(Icons.data_object_outlined),
-                                  label: const Text('Export JSON'),
-                                ),
-                                const SizedBox(height: 12),
-                                FilledButton.icon(
-                                  onPressed: _exportEncryptedArchive,
-                                  icon: const Icon(Icons.lock_outline),
-                                  label: const Text('Create encrypted archive'),
-                                ),
-                              ],
-                            ),
+                  if (pinFooter) ...[
+                    divider,
+                    SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                        child: footer,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildActionButtons(BuildContext context, double maxWidth) {
+    final stackButtons =
+        maxWidth < 340 || MediaQuery.textScalerOf(context).scale(1) > 1.25;
+
+    if (stackButtons) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildFullWidthFormatButton(
+            onPressed: _exportCsv,
+            icon: Icons.table_chart_outlined,
+            label: 'Export CSV',
+          ),
+          const SizedBox(height: 8),
+          _buildFullWidthFormatButton(
+            onPressed: _exportPdf,
+            icon: Icons.picture_as_pdf_outlined,
+            label: 'Export PDF',
+          ),
+          const SizedBox(height: 8),
+          _buildFullWidthFormatButton(
+            onPressed: _exportJson,
+            icon: Icons.data_object_outlined,
+            label: 'Export JSON',
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _exportEncryptedArchive,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 48),
+              ),
+              icon: const Icon(Icons.lock_outline),
+              label: const Text('Create encrypted archive'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _buildFormatTile(
+                onPressed: _exportCsv,
+                icon: Icons.table_chart_outlined,
+                label: 'Export CSV',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildFormatTile(
+                onPressed: _exportPdf,
+                icon: Icons.picture_as_pdf_outlined,
+                label: 'Export PDF',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _buildFormatTile(
+                onPressed: _exportJson,
+                icon: Icons.data_object_outlined,
+                label: 'Export JSON',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _exportEncryptedArchive,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 48),
+            ),
+            icon: const Icon(Icons.lock_outline),
+            label: const Text('Create encrypted archive'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFullWidthFormatButton({
+    required VoidCallback onPressed,
+    required IconData icon,
+    required String label,
+  }) {
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+        icon: Icon(icon),
+        label: Text(label),
+      ),
+    );
+  }
+
+  Widget _buildFormatTile({
+    required VoidCallback onPressed,
+    required IconData icon,
+    required String label,
+  }) {
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 56),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon),
+          const SizedBox(height: 4),
+          Text(label, textAlign: TextAlign.center),
+        ],
+      ),
     );
   }
 }
