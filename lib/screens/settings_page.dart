@@ -31,7 +31,6 @@ import '../widgets/skeleton_loader.dart';
 import 'notification_settings_page.dart';
 import 'privacy_policy_page.dart';
 import 'recurring_routines_page.dart';
-import '../widgets/hide_on_scroll_scaffold.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -187,7 +186,7 @@ class _SettingsPageState extends State<SettingsPage>
     final bool isSmallScreen = screenWidth < 390;
     final double titleSize = isSmallScreen ? 26.0 : 34.0;
 
-    return HideOnScrollScaffold(
+    return Scaffold(
       appBar: AppBar(
         title: Text(
           'Settings',
@@ -557,7 +556,7 @@ class _SettingsPageState extends State<SettingsPage>
         const Divider(height: 1, indent: 16, endIndent: 16),
         ListTile(
           leading: const Icon(Icons.timer_outlined),
-          title: const Text('Time tracker'),
+          title: const Text('Time tracking'),
           subtitle: Text(
             _timeTrackerService.hasStagedCandidates
                 ? 'Staging: ${_timeTrackerService.stagingQueue.length} pending • Folder: $_sttFolderName'
@@ -645,14 +644,14 @@ class _SettingsPageState extends State<SettingsPage>
           builder: (dialogCtx, setDialogState) {
             updateDialogState = setDialogState;
             return AlertDialog(
-              title: const Text('Time Tracker Folder'),
+              title: const Text('Time Tracking Folder'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Enter the Google Drive folder name where your time tracker saves its automatic CSV export:',
+                      'Enter the Google Drive folder name where your time tracking app saves its automatic CSV export:',
                       style: TextStyle(fontSize: 13),
                     ),
                     const SizedBox(height: 12),
@@ -841,7 +840,7 @@ class _SettingsPageState extends State<SettingsPage>
       }
       CrispToast.showOnOverlay(
         overlay,
-        'Time Tracker sync failed: ${e.toString().replaceAll('Exception: ', '')}',
+        'Time tracking sync failed: ${e.toString().replaceAll('Exception: ', '')}',
       );
     }
   }
@@ -855,7 +854,7 @@ class _SettingsPageState extends State<SettingsPage>
       final overlay = Overlay.of(context);
       CrispToast.showOnOverlay(
         overlay,
-        'No pending Time Tracker candidates to review',
+        'No pending time tracking records to review',
       );
       return;
     }
@@ -891,7 +890,7 @@ class _SettingsPageState extends State<SettingsPage>
       builder: (ctx) => AlertDialog(
         title: const Text('Clear dismissed records?'),
         content: const Text(
-          'Dismissed Time Tracker records will be suggested again '
+          'Dismissed time tracking records will be suggested again '
           'on the next sync.',
         ),
         actions: [

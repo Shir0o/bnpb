@@ -214,7 +214,7 @@ class _HomePageState extends State<HomePage>
         CrispToast.show(context, 'Repaired $fixed imported interactions');
       }
     } catch (e) {
-      debugPrint('Time Tracker title backfill skipped: $e');
+      debugPrint('Time tracking title backfill skipped: $e');
     }
   }
 
@@ -236,7 +236,7 @@ class _HomePageState extends State<HomePage>
         }
       }
     } catch (e) {
-      debugPrint('Silent Time Tracker check skipped: $e');
+      debugPrint('Silent time tracking check skipped: $e');
     }
   }
 
@@ -584,7 +584,7 @@ class _HomePageState extends State<HomePage>
       child: Semantics(
         button: true,
         label:
-            'Time Tracker Staging Queue ($count). Tap to review and import pending events',
+            'Time Tracking Staging Queue ($count). Tap to review and import pending records',
         child: InkWell(
           onTap: _showTimeTrackerStagingSheet,
           child: Padding(
@@ -606,7 +606,7 @@ class _HomePageState extends State<HomePage>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Time Tracker Staging Queue ($count)',
+                        'Time Tracking Staging Queue ($count)',
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 14.5,
@@ -615,7 +615,7 @@ class _HomePageState extends State<HomePage>
                       ),
                       const SizedBox(height: 1),
                       Text(
-                        'Tap to review and import pending events',
+                        'Tap to review and import pending records',
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w500,

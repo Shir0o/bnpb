@@ -5,10 +5,14 @@ import 'package:csv/csv.dart';
 import 'package:bnpb/models/candidate_interaction.dart';
 import 'package:bnpb/models/contact.dart';
 
-/// Parses Simple Time Tracker CSV export files and extracts candidate interactions.
+/// Parses time tracking CSV export files and extracts candidate interactions.
 class TimeTrackerParser {
-  /// Parses a Simple Time Tracker CSV content and extracts [CandidateInteraction]s
+  /// Parses time tracking CSV content and extracts [CandidateInteraction]s
   /// for records tagged with "Contact".
+  ///
+  /// The CSV needs a header row with at least `activity name`, `time started`
+  /// and `record tags`; `comment` and `duration minutes` are optional. A row is
+  /// read only when `record tags` contains `contact`.
   ///
   /// [markers] are the comment prefixes that signal a contact name follows
   /// (default `w/` and `with `). When a marker is present, only text after it

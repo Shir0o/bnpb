@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:bnpb/main.dart' show fontSizeNotifier, themeModeNotifier;
 import 'package:bnpb/widgets/crisp_switch.dart';
+import 'package:bnpb/widgets/hide_on_scroll_scaffold.dart';
 import 'package:bnpb/db/db_helper.dart';
 import 'package:bnpb/screens/settings_page.dart';
 import 'package:bnpb/models/interaction.dart';
@@ -319,13 +320,13 @@ void main() {
   );
 
   testWidgets(
-    'SettingsPage displays Time tracker tile with configured folder',
+    'SettingsPage displays Time tracking tile with configured folder',
     (WidgetTester tester) async {
       await tester.pumpWidget(const MaterialApp(home: SettingsPage()));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
 
-      final sttTile = find.text('Time tracker', skipOffstage: false);
+      final sttTile = find.text('Time tracking', skipOffstage: false);
       expect(sttTile, findsOneWidget);
 
       final tileFinder = find.ancestor(
@@ -348,7 +349,7 @@ void main() {
       await tester.tap(folderButton);
       await tester.pumpAndSettle();
 
-      expect(find.text('Time Tracker Folder'), findsOneWidget);
+      expect(find.text('Time Tracking Folder'), findsOneWidget);
       expect(find.byType(TextField), findsOneWidget);
 
       // Save folder
@@ -359,4 +360,20 @@ void main() {
       expect(find.textContaining('Folder: Custom Folder'), findsOneWidget);
     },
   );
+
+  testWidgets('Settings keeps its title while the page scrolls', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: SettingsPage()));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(HideOnScrollScaffold), findsNothing);
+    expect(find.text('Settings'), findsOneWidget);
+
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Settings'), findsOneWidget);
+  });
 }

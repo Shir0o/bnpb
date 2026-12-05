@@ -12,8 +12,8 @@ import 'package:bnpb/services/candidate_collision_detector.dart';
 import 'package:bnpb/services/google_drive_service.dart';
 import 'package:bnpb/services/time_tracker_parser.dart';
 
-/// Service managing background check, download, parsing, and staging of Simple
-/// Time Tracker CSV records from Google Drive.
+/// Service managing background check, download, parsing, and staging of time
+/// tracking CSV records from Google Drive.
 ///
 /// The staging queue lives in the encrypted database (via
 /// [CandidateInteractionDao]) so decisions survive restarts and sync across
@@ -30,8 +30,8 @@ class TimeTrackerSyncService extends ChangeNotifier {
   static const String _prefKeyTitleBackfillDone = 'stt_title_backfill_v2';
   static const String defaultDriveFolderName = 'Time track';
 
-  /// Names of the automatic CSV export: Tempo's, then Simple Time Tracker's.
-  /// The newest file under either name is read.
+  /// Names of the automatic CSV export: Tempo's, then the legacy Simple Time
+  /// Tracker name. The newest file under either name is read.
   static const List<String> exportFilePrefixes = [
     'tempo_records_automatic',
     'stt_records_automatic',

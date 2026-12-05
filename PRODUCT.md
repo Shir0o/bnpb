@@ -16,7 +16,7 @@ BNPB is an offline-first, privacy-respecting personal relationship companion and
 An encrypted, local-first relationship companion that guarantees BNPB itself never sends sensitive personal, ministry, or prayer notes to external cloud servers or surveillance architectures. Unlike commercial CRMs or cloud note tools, BNPB pairs strict AES-256 local database encryption with private, user-controlled peer sync (encrypted Google Drive) and a purely deterministic, on-device feature set — no in-app AI. An optional local MCP server (macOS) lets a user-chosen external MCP client read the Tempo review queue; that client may forward returned data to a cloud model, which BNPB cannot control.
 
 ## Operating Context
-- Desktops (macOS currently, Windows/Linux in roadmap) for deep work sessions: review of imported Simple Time Tracker interaction records via the staging queue, multi-column prayer journaling, contact timeline auditing, and analytics exploration.
+- Desktops (macOS currently, Windows/Linux in roadmap) for deep work sessions: review of imported time-tracking interaction records via the staging queue, multi-column prayer journaling, contact timeline auditing, and analytics exploration.
 - Mobile devices (Android/iOS) for quick logging, immediate follow-up notes, and timely notification reminders.
 - Synchronized via encrypted Google Drive backups.
 - Keyboard-driven workflows, multi-pane navigation, and custom desktop window chrome on desktop form factors.
