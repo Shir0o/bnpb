@@ -5,9 +5,9 @@ import 'package:csv/csv.dart';
 import 'package:bnpb/models/candidate_interaction.dart';
 import 'package:bnpb/models/contact.dart';
 
-/// Parses Simple Time Tracker CSV export files and extracts candidate interactions.
+/// Parses time tracking CSV export files and extracts candidate interactions.
 class TimeTrackerParser {
-  /// Parses a Simple Time Tracker CSV content and extracts [CandidateInteraction]s
+  /// Parses time tracking CSV content and extracts [CandidateInteraction]s
   /// for records tagged with "Contact".
   ///
   /// [markers] are the comment prefixes that signal a contact name follows

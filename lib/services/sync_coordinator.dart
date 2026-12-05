@@ -252,7 +252,7 @@ class SyncCoordinator {
       await _mergeInteractions(data['interactions'] as List);
     }
 
-    // Merge Time Tracker candidates (after contacts/interactions; their
+    // Merge time tracking candidates (after contacts/interactions; their
     // matchedContactIds are not foreign keys so ordering does not matter)
     if (data['timeTrackerCandidates'] != null) {
       await _mergeTimeTrackerCandidates(data['timeTrackerCandidates'] as List);
@@ -468,7 +468,7 @@ class SyncCoordinator {
     });
   }
 
-  /// Merges remote Time Tracker candidates last-write-wins by
+  /// Merges remote time tracking candidates last-write-wins by
   /// fingerprint/updatedAt (see [CandidateInteractionDao.mergeRemoteRows]).
   /// Decisions propagate in both directions so dismissing or importing a
   /// candidate on one device settles it on the other.
@@ -481,7 +481,7 @@ class SyncCoordinator {
           CandidateInteraction.fromJson(Map<String, dynamic>.from(item)),
         );
       } catch (e) {
-        debugPrint('Skipping malformed remote Time Tracker candidate: $e');
+        debugPrint('Skipping malformed remote time tracking candidate: $e');
       }
     }
     if (remoteCandidates.isEmpty) return;

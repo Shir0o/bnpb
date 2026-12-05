@@ -1,6 +1,6 @@
 import 'package:bnpb/models/interaction.dart';
 
-/// Review lifecycle of a staged Time Tracker candidate. `imported` and
+/// Review lifecycle of a staged time tracking candidate. `imported` and
 /// `dismissed` rows act as tombstones that keep the decision synced across
 /// devices without showing up in the staging queue again.
 enum CandidateStatus { pending, drafted, imported, dismissed }
@@ -10,7 +10,7 @@ CandidateStatus candidateStatusFromName(String? name,
         [CandidateStatus fallback = CandidateStatus.pending]) =>
     CandidateStatus.values.where((s) => s.name == name).firstOrNull ?? fallback;
 
-/// An in-memory and staged representation of an exported Simple Time Tracker row,
+/// An in-memory and staged representation of an exported time tracking row,
 /// mapped to prospective BNPB contacts and fields for user review.
 class CandidateInteraction {
   /// Creates a [CandidateInteraction].
@@ -35,7 +35,7 @@ class CandidateInteraction {
   }) : selected = selected ??
             (rawComment.trim().isNotEmpty && matchedContactIds.isNotEmpty);
 
-  /// SHA-256 fingerprint identifying this time tracker record for deduplication.
+  /// SHA-256 fingerprint identifying this time tracking record for deduplication.
   final String fingerprint;
 
   /// Start timestamp of the tracked activity.
@@ -47,7 +47,7 @@ class CandidateInteraction {
   /// Duration in minutes, if available.
   final int? durationMinutes;
 
-  /// Name of the activity from the time tracker (e.g., "Contact").
+  /// Name of the activity from the time tracking export (e.g., "Contact").
   final String activityName;
 
   /// Human-readable summary editable by the user.
@@ -59,7 +59,7 @@ class CandidateInteraction {
   /// Contact IDs matched from the comment or selected by the user.
   List<String> matchedContactIds;
 
-  /// Raw comment string from the time tracker record.
+  /// Raw comment string from the time tracking record.
   final String rawComment;
 
   /// Whether this candidate is selected for import.

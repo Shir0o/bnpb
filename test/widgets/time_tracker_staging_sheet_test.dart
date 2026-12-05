@@ -53,7 +53,7 @@ void main() {
         ),
       );
 
-      expect(find.text('Time Tracker Staging Queue'), findsOneWidget);
+      expect(find.text('Time Tracking Staging Queue'), findsOneWidget);
       expect(find.text('Lunch w/ Abel'), findsOneWidget);
       expect(find.text('Dinner - Boba'), findsOneWidget);
       expect(find.text('Import 2 Selected'), findsOneWidget);

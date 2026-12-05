@@ -19,7 +19,7 @@ class StageResolutionException implements Exception {
   String toString() => message;
 }
 
-/// Persists the Time Tracker staging queue in the encrypted database.
+/// Persists the time tracking staging queue in the encrypted database.
 ///
 /// Identity is the CSV record [CandidateInteraction.fingerprint]: rows are
 /// deduplicated by it, decisions (imported/dismissed) are recorded on it, and

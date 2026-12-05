@@ -6,7 +6,7 @@ import 'package:bnpb/models/contact.dart';
 import 'package:bnpb/widgets/contact_multi_select.dart';
 
 /// A bottom sheet for reviewing, editing, and confirming [CandidateInteraction]s
-/// staged from Simple Time Tracker before importing them into BNPB.
+/// staged from a time tracking export before importing them into BNPB.
 class TimeTrackerStagingSheet extends StatefulWidget {
   final List<CandidateInteraction> candidates;
   final List<Contact> contacts;
@@ -77,7 +77,7 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Time Tracker Staging Queue',
+                  'Time Tracking Staging Queue',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
@@ -94,7 +94,7 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Review detected events from your time tracker before adding to BNPB history.',
+            'Review detected records from your time tracking export before adding to BNPB history.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: colorScheme.secondaryText,
             ),

@@ -261,7 +261,7 @@ class DBHelper {
     await _createCandidateInteractions(db);
   }
 
-  /// Staging queue for Tempo/Simple Time Tracker CSV candidates. Synced
+  /// Staging queue for time tracking CSV candidates. Synced
   /// across devices like other tables; contact references in
   /// `matchedContactIds` are deliberately not foreign keys.
   Future<void> _createCandidateInteractions(Database db) async {

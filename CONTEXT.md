@@ -112,18 +112,18 @@ _Avoid_: Missed, late
 A single occurrence of a scripture-reading Recurring log pattern whose Payload rule spans more than one Bible book, such as Psalm 150 followed by Proverbs 1.
 _Avoid_: Multi-book, boundary case
 
-### Time Tracker Sync & Staging
+### Time Tracking Sync & Staging
 
-**Time Tracker Record**:
-An individual row exported by Simple Time Tracker with an activity name, start/end timestamps, duration, comment, and tags (specifically tagged with `Contact`).
+**Time Tracking Record**:
+An individual row exported by a time tracking app with an activity name, start/end timestamps, duration, comment, and tags (specifically tagged with `Contact`).
 _Avoid_: STT event, time log item
 
 **Candidate Interaction**:
-An in-memory parsed representation of a Time Tracker Record mapped to potential BNPB Contact(s) and Interaction fields, staged for user review.
+An in-memory parsed representation of a Time Tracking Record mapped to potential BNPB Contact(s) and Interaction fields, staged for user review.
 _Avoid_: Draft interaction, pending import
 
 **Name marker**:
-A user-configurable prefix (default `w/` or `with `) in a Time Tracker Record's comment that signals a contact name follows, used by the deterministic matcher to associate the record with a Contact. When no marker is present, the matcher scans the whole comment but requires a stronger name signature (full name, first+last, or nickname) to avoid false associations; a bare first name is only accepted directly after a marker.
+A user-configurable prefix (default `w/` or `with `) in a Time Tracking Record's comment that signals a contact name follows, used by the deterministic matcher to associate the record with a Contact. When no marker is present, the matcher scans the whole comment but requires a stronger name signature (full name, first+last, or nickname) to avoid false associations; a bare first name is only accepted directly after a marker.
 _Avoid_: Pattern, regex, delimiter
 
 **Import Staging Queue**:
@@ -135,7 +135,7 @@ An explicit user decision to skip a Candidate Interaction during import. The can
 _Avoid_: Skip, suppress, ignore
 
 **Interaction Fingerprint**:
-A deterministic hash of the time tracker record's start timestamp, duration, activity name, and raw comment used for idempotent deduplication.
+A deterministic hash of the time tracking record's start timestamp, duration, activity name, and raw comment used for idempotent deduplication.
 _Avoid_: Sync hash, record ID
 
 **Candidate Interaction Duplicate**:
