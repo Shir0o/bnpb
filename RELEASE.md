@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.21.0](https://github.com/Shir0o/bnpb/compare/v1.20.1...v1.21.0) (2026-12-05)
+
+
+### Features
+
+* **time-tracker:** add resend review queue action on phone ([#388](https://github.com/Shir0o/bnpb/issues/388)) ([90fb011](https://github.com/Shir0o/bnpb/commit/90fb0112ab7a3fb149caf68854fd043c492ca1c0))
+
 ## [1.20.1](https://github.com/Shir0o/bnpb/compare/v1.20.0...v1.20.1) (2026-12-04)
 
 
