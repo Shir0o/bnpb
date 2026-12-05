@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.22.0](https://github.com/Shir0o/bnpb/compare/v1.21.1...v1.22.0) (2026-12-05)
+
+
+### Features
+
+* **mcp:** add create_contact tool for name-only contacts ([#393](https://github.com/Shir0o/bnpb/issues/393)) ([33aac9c](https://github.com/Shir0o/bnpb/commit/33aac9cacc9db300174edf3c6204c41cfde3af2a))
+
 ## [1.21.1](https://github.com/Shir0o/bnpb/compare/v1.21.0...v1.21.1) (2026-12-05)
 
 
