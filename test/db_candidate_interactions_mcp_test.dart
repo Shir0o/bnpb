@@ -227,6 +227,27 @@ void main() {
     });
   });
 
+  group('markAllForResend', () {
+    test('restamps every row so the next export includes it', () async {
+      await insertCandidate('fp-pending');
+      await dbHelper.candidateInteractionDao
+          .setStatusByFingerprints(['fp-tomb'], CandidateStatus.dismissed);
+      final before = DateTime.now().toUtc();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+
+      final count = await dbHelper.candidateInteractionDao.markAllForResend();
+
+      expect(count, 2);
+      final exported =
+          await dbHelper.candidateInteractionDao.getModifiedSince(before);
+      expect(exported.map((c) => c.fingerprint).toSet(),
+          {'fp-pending', 'fp-tomb'});
+      final pending = await dbHelper.candidateInteractionDao
+          .getCandidateByFingerprint('fp-pending');
+      expect(pending?.status, CandidateStatus.pending);
+    });
+  });
+
   group('dismissQueueCandidates', () {
     test('dismisses pending and drafted rows and stamps timestamps', () async {
       await insertCandidate('fp-p');

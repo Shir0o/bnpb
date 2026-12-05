@@ -600,6 +600,15 @@ class _SettingsPageState extends State<SettingsPage>
             ),
             onTap: _clearDismissedRecords,
           ),
+        ListTile(
+          leading: const Icon(Icons.send_to_mobile_outlined),
+          title: const Text('Resend review queue'),
+          subtitle: const Text(
+            'Send every Time Tracker record and decision to your other '
+            'devices on this sync.',
+          ),
+          onTap: _resendReviewQueue,
+        ),
       ],
     );
   }
@@ -1028,6 +1037,13 @@ class _SettingsPageState extends State<SettingsPage>
         _googleUser = googleUser;
       });
     }
+  }
+
+  Future<void> _resendReviewQueue() async {
+    final count = await _timeTrackerService.resendQueue();
+    if (!mounted) return;
+    CrispToast.show(context, 'Resending $count review record(s)...');
+    await _performSync();
   }
 
   Future<void> _performSync() async {

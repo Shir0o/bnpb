@@ -372,6 +372,17 @@ class CandidateInteractionDao extends BaseDao {
     });
   }
 
+  /// Restamps `updatedAt` on every row (queue rows and decision tombstones)
+  /// so the next device-sync export resends the whole queue. Content and
+  /// status are unchanged. Returns the number of rows restamped.
+  Future<int> markAllForResend() async {
+    final db = await database;
+    return db.update(
+      _table,
+      {'updatedAt': DateTime.now().toUtc().toIso8601String()},
+    );
+  }
+
   /// One-time import of the legacy preference state (see
   /// [TimeTrackerSyncService]): staged rows keep their resolved status, and
   /// imported/dismissed fingerprints without a staged row become
