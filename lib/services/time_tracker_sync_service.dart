@@ -43,6 +43,9 @@ class TimeTrackerSyncService extends ChangeNotifier {
   List<CandidateInteraction> _stagingQueue = [];
   bool _isSyncing = false;
 
+  /// Fingerprints of candidates a [commitCandidates] call is saving right now.
+  final Set<String> _committing = {};
+
   /// Creates a [TimeTrackerSyncService].
   TimeTrackerSyncService({GoogleDriveService? driveService, DBHelper? dbHelper})
       : _driveService = driveService ?? GoogleDriveService(),
@@ -158,7 +161,9 @@ class TimeTrackerSyncService extends ChangeNotifier {
   }
 
   Future<void> _reloadQueue() async {
-    _stagingQueue = await _dao.loadQueue();
+    final queue = await _dao.loadQueue();
+    _stagingQueue =
+        queue.where((c) => !_committing.contains(c.fingerprint)).toList();
   }
 
   /// Retrieves the set of record fingerprints that have already been imported.
@@ -418,15 +423,36 @@ class TimeTrackerSyncService extends ChangeNotifier {
     List<CandidateInteraction> candidates, {
     required Future<void> Function(Interaction interaction) saveInteraction,
   }) async {
+    // Candidates already being committed are skipped, and hidden from the
+    // queue until marked imported, so a re-opened sheet cannot import twice.
+    final fresh =
+        candidates.where((c) => _committing.add(c.fingerprint)).toList();
+    if (fresh.isEmpty) return;
+    final fingerprints = fresh.map((c) => c.fingerprint).toSet();
+    _stagingQueue = _stagingQueue
+        .where((c) => !fingerprints.contains(c.fingerprint))
+        .toList();
+    notifyListeners();
+
     final createdInteractionSyncIds = <String, String>{};
-    for (final candidate in candidates) {
-      final interaction = candidate.toInteraction();
-      await saveInteraction(interaction);
-      createdInteractionSyncIds[candidate.fingerprint] = interaction.syncId;
+    try {
+      for (final candidate in fresh) {
+        final interaction = candidate.toInteraction();
+        await saveInteraction(interaction);
+        createdInteractionSyncIds[candidate.fingerprint] = interaction.syncId;
+      }
+    } finally {
+      try {
+        // Also covers a mid-loop failure: saved items are never re-imported.
+        await markImported(
+          createdInteractionSyncIds.keys,
+          createdInteractionSyncIds: createdInteractionSyncIds,
+        );
+      } finally {
+        _committing.removeAll(fingerprints);
+        await _reloadQueue();
+        notifyListeners();
+      }
     }
-    await markImported(
-      candidates.map((c) => c.fingerprint),
-      createdInteractionSyncIds: createdInteractionSyncIds,
-    );
   }
 }

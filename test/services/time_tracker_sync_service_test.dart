@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -348,6 +349,37 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
         createdSyncIds,
         saved.map((interaction) => interaction.syncId).toSet(),
       );
+    });
+
+    test('commitCandidates hides in-flight items and ignores a second call',
+        () async {
+      mockDriveCsv(sampleCsv);
+      final candidates = await syncService.syncFromDrive(contacts: contacts);
+      final saved = <Interaction>[];
+      final gate = Completer<void>();
+
+      final first = syncService.commitCandidates(
+        candidates,
+        saveInteraction: (interaction) async {
+          await gate.future;
+          saved.add(interaction);
+        },
+      );
+
+      expect(syncService.stagingQueue, isEmpty);
+      await syncService.syncFromDrive(contacts: contacts);
+      expect(syncService.stagingQueue, isEmpty);
+
+      await syncService.commitCandidates(
+        candidates,
+        saveInteraction: (interaction) async => saved.add(interaction),
+      );
+      gate.complete();
+      await first;
+
+      expect(saved, hasLength(2));
+      expect(await syncService.getImportedFingerprints(), hasLength(2));
+      expect(syncService.stagingQueue, isEmpty);
     });
 
     group('legacy preference migration', () {
