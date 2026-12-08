@@ -62,7 +62,7 @@ jobs:
           cache: true
 
       - name: Setup Ruby + Bundler for fastlane
-        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1
         with:
           ruby-version: '3.2'
           bundler-cache: false
@@ -151,7 +151,7 @@ jobs:
 
       - name: Attach AAB and APK to GitHub Release
         if: steps.check-existing.outputs.skip_attach != 'true'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           tag_name: ${{ github.ref_name }}
           generate_release_notes: false
@@ -434,7 +434,7 @@ jobs:
 
       - name: Attach macOS artifacts to GitHub Release
         if: steps.check-existing.outputs.skip_attach != 'true'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           tag_name: ${{ github.ref_name }}
           generate_release_notes: false
