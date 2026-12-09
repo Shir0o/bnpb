@@ -210,9 +210,10 @@ class TimeTrackerSyncService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Marks the whole review queue (and its decisions) as changed so the next
-  /// device sync sends it to other devices. Returns the number of rows.
-  Future<int> resendQueue() => _dao.markAllForResend();
+  /// Marks the review queue (pending and drafted) as changed so the next
+  /// device sync sends it to other devices. Imported and dismissed decisions
+  /// are not resent. Returns the number of rows.
+  Future<int> resendQueue() => _dao.markQueueForResend();
 
   /// Replaces the current staging queue with [candidates]. Existing rows keep
   /// their recorded decisions; queued rows outside [candidates] are dropped.
