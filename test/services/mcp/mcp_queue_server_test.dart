@@ -189,6 +189,7 @@ void main() {
           'get_candidate',
           'search_contacts',
           'stage_candidate_resolution',
+          'stage_candidate_resolutions',
           'dismiss_candidates',
           'create_contact',
           'restore_candidates',
@@ -362,6 +363,42 @@ void main() {
           jsonDecode(text['text'] as String) as Map<String, Object?>;
       expect(payload['ok'], true);
       expect((payload['candidate'] as Map)['status'], 'drafted');
+      expect(store.staged, ['fp-1']);
+    });
+
+    test('stage_candidate_resolutions batch-stages and reports per-item errors',
+        () async {
+      final response = await post({
+        'jsonrpc': '2.0',
+        'id': 13,
+        'method': 'tools/call',
+        'params': {
+          'name': 'stage_candidate_resolutions',
+          'arguments': {
+            'resolutions': [
+              {
+                'fingerprint': 'fp-1',
+                'contactIds': ['c1'],
+                'summary': 'Lunch visit',
+              },
+              {
+                'fingerprint': 'ghost',
+                'contactIds': ['c1'],
+              },
+            ],
+          },
+        },
+      });
+      final result = response['result'] as Map<String, Object?>;
+      expect(result['isError'], isNot(true));
+      final text =
+          (result['content'] as List<Object?>).single as Map<String, Object?>;
+      final payload =
+          jsonDecode(text['text'] as String) as Map<String, Object?>;
+      expect(payload['staged'], 1);
+      expect(payload['errors'], [
+        {'fingerprint': 'ghost', 'error': 'Unknown candidate fingerprint.'},
+      ]);
       expect(store.staged, ['fp-1']);
     });
 
