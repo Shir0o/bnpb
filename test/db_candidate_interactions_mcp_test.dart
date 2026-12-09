@@ -227,24 +227,37 @@ void main() {
     });
   });
 
-  group('markAllForResend', () {
-    test('restamps every row so the next export includes it', () async {
+  group('markQueueForResend', () {
+    test('restamps only pending and drafted rows, not decisions', () async {
       await insertCandidate('fp-pending');
+      await insertCandidate('fp-drafted');
       await dbHelper.candidateInteractionDao
-          .setStatusByFingerprints(['fp-tomb'], CandidateStatus.dismissed);
+          .setStatusByFingerprints(['fp-drafted'], CandidateStatus.drafted);
+      await insertCandidate('fp-imported');
+      await dbHelper.candidateInteractionDao
+          .setStatusByFingerprints(['fp-imported'], CandidateStatus.imported);
+      await insertCandidate('fp-dismissed');
+      await dbHelper.candidateInteractionDao
+          .setStatusByFingerprints(['fp-dismissed'], CandidateStatus.dismissed);
       final before = DateTime.now().toUtc();
       await Future<void>.delayed(const Duration(milliseconds: 5));
 
-      final count = await dbHelper.candidateInteractionDao.markAllForResend();
+      final count = await dbHelper.candidateInteractionDao.markQueueForResend();
 
       expect(count, 2);
       final exported =
           await dbHelper.candidateInteractionDao.getModifiedSince(before);
       expect(exported.map((c) => c.fingerprint).toSet(),
-          {'fp-pending', 'fp-tomb'});
+          {'fp-pending', 'fp-drafted'});
       final pending = await dbHelper.candidateInteractionDao
           .getCandidateByFingerprint('fp-pending');
       expect(pending?.status, CandidateStatus.pending);
+      final imported = await dbHelper.candidateInteractionDao
+          .getCandidateByFingerprint('fp-imported');
+      expect(imported?.status, CandidateStatus.imported);
+      final dismissed = await dbHelper.candidateInteractionDao
+          .getCandidateByFingerprint('fp-dismissed');
+      expect(dismissed?.status, CandidateStatus.dismissed);
     });
   });
 

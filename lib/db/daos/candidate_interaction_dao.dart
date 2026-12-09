@@ -404,14 +404,18 @@ class CandidateInteractionDao extends BaseDao {
     });
   }
 
-  /// Restamps `updatedAt` on every row (queue rows and decision tombstones)
-  /// so the next device-sync export resends the whole queue. Content and
-  /// status are unchanged. Returns the number of rows restamped.
-  Future<int> markAllForResend() async {
+  /// Restamps `updatedAt` on the review queue rows (pending and drafted) so
+  /// the next device-sync export resends them. Imported and dismissed rows
+  /// are decisions already shared with the other devices and are left alone.
+  /// Returns the number of rows restamped.
+  Future<int> markQueueForResend() async {
     final db = await database;
+    final placeholders = List.filled(_queueStatuses.length, '?').join(',');
     return db.update(
       _table,
       {'updatedAt': DateTime.now().toUtc().toIso8601String()},
+      where: 'status IN ($placeholders)',
+      whereArgs: _queueStatuses,
     );
   }
 

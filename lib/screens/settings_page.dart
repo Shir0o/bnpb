@@ -603,8 +603,8 @@ class _SettingsPageState extends State<SettingsPage>
           leading: const Icon(Icons.send_to_mobile_outlined),
           title: const Text('Resend review queue'),
           subtitle: const Text(
-            'Send every Time Tracker record and decision to your other '
-            'devices on this sync.',
+            'Send the pending review records to your other devices on this '
+            'sync. Imported and dismissed decisions stay as they are.',
           ),
           onTap: _resendReviewQueue,
         ),
