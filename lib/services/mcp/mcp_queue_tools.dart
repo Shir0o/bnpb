@@ -152,19 +152,25 @@ class McpQueueTools {
               'Stages a draft resolution on a review-queue candidate (status drafted, selected). '
                   'Applies nothing: the BNPB app imports the batch later via its staging sheet. '
                   'Validation errors (unknown fingerprint, unknown contact ids) are returned in the result.',
+          'inputSchema': _resolutionSchema,
+        },
+        {
+          'name': 'stage_candidate_resolutions',
+          'description':
+              'Batch-stages draft resolutions on up to $maxPageLimit review-queue candidates. '
+                  'Applies nothing: the BNPB app imports the batch later via its staging sheet. '
+                  'Returns {"staged": <count>, "errors": [{"fingerprint": ..., "error": ...}]}.',
           'inputSchema': {
             'type': 'object',
             'properties': {
-              'fingerprint': {'type': 'string'},
-              'contactIds': {
+              'resolutions': {
                 'type': 'array',
-                'items': {'type': 'string'},
+                'items': _resolutionSchema,
                 'minItems': 1,
+                'maxItems': maxPageLimit,
               },
-              'summary': {'type': 'string'},
-              'medium': {'type': 'string'},
             },
-            'required': ['fingerprint', 'contactIds'],
+            'required': ['resolutions'],
           },
         },
         {
@@ -328,6 +334,8 @@ class McpQueueTools {
         };
       case 'stage_candidate_resolution':
         return _stage(args);
+      case 'stage_candidate_resolutions':
+        return _stageBatch(args);
       case 'dismiss_candidates':
         return _byFingerprints(args, 'dismissed', _store.dismissCandidates);
       case 'restore_candidates':
@@ -419,6 +427,52 @@ class McpQueueTools {
       location: location,
       stage: stage,
     );
+  }
+
+  static const Map<String, Object?> _resolutionSchema = {
+    'type': 'object',
+    'properties': {
+      'fingerprint': {'type': 'string'},
+      'contactIds': {
+        'type': 'array',
+        'items': {'type': 'string'},
+        'minItems': 1,
+      },
+      'summary': {'type': 'string'},
+      'medium': {'type': 'string'},
+    },
+    'required': ['fingerprint', 'contactIds'],
+  };
+
+  Future<Map<String, Object?>> _stageBatch(Map<String, Object?> args) async {
+    final raw = args['resolutions'];
+    if (raw is! List ||
+        raw.isEmpty ||
+        raw.length > maxPageLimit ||
+        raw.any((item) => item is! Map)) {
+      return {
+        'error':
+            'resolutions must be 1-$maxPageLimit resolution objects.',
+      };
+    }
+    var staged = 0;
+    final errors = <Map<String, Object?>>[];
+    for (final item in raw) {
+      final map = Map<String, Object?>.from(item as Map);
+      final result = await _stage(map);
+      if (result['ok'] == true) {
+        staged++;
+      } else {
+        errors.add({
+          'fingerprint': map['fingerprint'],
+          'error': result['error'] ?? 'Failed to stage resolution.',
+        });
+      }
+    }
+    return {
+      'staged': staged,
+      'errors': errors,
+    };
   }
 
   Future<Map<String, Object?>> _stage(Map<String, Object?> args) async {
