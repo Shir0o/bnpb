@@ -2,6 +2,18 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.24.0](https://github.com/Shir0o/bnpb/compare/v1.23.1...v1.24.0) (2026-12-09)
+
+
+### Features
+
+* **mcp:** add batch stage_candidate_resolutions tool ([#405](https://github.com/Shir0o/bnpb/issues/405)) ([f63e09d](https://github.com/Shir0o/bnpb/commit/f63e09d8fc689c9a1abe4ab2fc2eb1b21df7cee2))
+
+
+### Bug Fixes
+
+* **time-tracking:** resend only the open review queue ([#403](https://github.com/Shir0o/bnpb/issues/403)) ([76ee686](https://github.com/Shir0o/bnpb/commit/76ee686d39b9e0a23b4b12575e4dcd8f01a5501c))
+
 ## [1.23.1](https://github.com/Shir0o/bnpb/compare/v1.23.0...v1.23.1) (2026-12-06)
 
 
