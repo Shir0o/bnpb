@@ -2,6 +2,14 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.24.1](https://github.com/Shir0o/bnpb/compare/v1.24.0...v1.24.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **prayer-diary:** clarify the prayer action and simplify cards ([#406](https://github.com/Shir0o/bnpb/issues/406)) ([29e94cb](https://github.com/Shir0o/bnpb/commit/29e94cbf1988abe8c22785e794048939a8a776da))
+* **ui:** keep sync segments single-line on narrow viewports ([#408](https://github.com/Shir0o/bnpb/issues/408)) ([f7292c3](https://github.com/Shir0o/bnpb/commit/f7292c3b34d1978ff4759db89098d975ae67be10))
+
 ## [1.24.0](https://github.com/Shir0o/bnpb/compare/v1.23.1...v1.24.0) (2026-12-09)
 
 
