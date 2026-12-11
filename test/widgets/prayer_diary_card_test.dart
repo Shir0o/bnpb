@@ -57,22 +57,22 @@ Future<_Calls> _pump(
 }
 
 void main() {
-  testWidgets('pending card shows record, meta and the three actions', (
+  testWidgets(
+      'pending card shows the record, meta, primary action and status menu', (
     tester,
   ) async {
     final calls = await _pump(tester, _request());
 
     expect(find.text('Praying'), findsOneWidget);
-    expect(find.text('Health · requested Nov 1'), findsOneWidget);
+    expect(find.text('Health · Requested Nov 1'), findsOneWidget);
     expect(find.text('Not prayed for yet'), findsOneWidget);
 
-    await tester.tap(find.text('Prayed'));
+    await tester.tap(find.text('Pray'));
     expect(calls.prayed, 1);
-    expect(find.text('Answered'), findsOneWidget);
-    expect(find.text('Archive'), findsOneWidget);
+    expect(find.byTooltip('More prayer actions'), findsOneWidget);
   });
 
-  testWidgets('prayed today fills the button and summarises the record', (
+  testWidgets('prayed today fills the button and keeps the record concise', (
     tester,
   ) async {
     await _pump(
@@ -81,12 +81,12 @@ void main() {
       prayed: [DateTime(2026, 10, 28), DateTime(2026, 11, 1), _now],
     );
 
-    expect(find.text('Prayed today'), findsOneWidget);
+    expect(find.text('Prayed today · Undo'), findsOneWidget);
     expect(find.text('Prayed 3× · today'), findsOneWidget);
-    expect(find.text('Oct 28 · Nov 1 · Nov 3'), findsOneWidget);
+    expect(find.text('Oct 28 · Nov 1 · Nov 3'), findsNothing);
   });
 
-  testWidgets('earlier record shows the last date and last three days', (
+  testWidgets('earlier record shows only the summary', (
     tester,
   ) async {
     await _pump(
@@ -100,9 +100,9 @@ void main() {
       ],
     );
 
-    expect(find.text('Prayed'), findsOneWidget);
+    expect(find.text('Pray'), findsOneWidget);
     expect(find.text('Prayed 4× · last Oct 31'), findsOneWidget);
-    expect(find.text('Oct 24 · Oct 27 · Oct 31'), findsOneWidget);
+    expect(find.text('Oct 24 · Oct 27 · Oct 31'), findsNothing);
   });
 
   testWidgets('Answered expands a comment field and confirms with it', (
@@ -110,10 +110,12 @@ void main() {
   ) async {
     final calls = await _pump(tester, _request());
 
-    await tester.tap(find.text('Answered'));
-    await tester.pump();
+    await tester.tap(find.byTooltip('More prayer actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark answered'));
+    await tester.pumpAndSettle();
     expect(find.text('How was it answered?'), findsOneWidget);
-    expect(find.text('Prayed'), findsNothing);
+    expect(find.text('Pray'), findsNothing);
 
     await tester.enterText(find.byType(TextField), '  Surgery went well  ');
     await tester.tap(find.text('Mark answered'));
@@ -128,17 +130,20 @@ void main() {
   ) async {
     final calls = await _pump(tester, _request());
 
+    await tester.tap(find.byTooltip('More prayer actions'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Archive'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Why archive it?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pump();
     expect(find.text('Why archive it?'), findsNothing);
     expect(calls.statuses, isEmpty);
 
+    await tester.tap(find.byTooltip('More prayer actions'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Archive'));
-    await tester.pump();
-    // The confirm button shares the Archive label with the action it replaced.
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(OutlinedButton, 'Archive'));
     await tester.pump();
     expect(calls.statuses, [(PrayerRequestStatus.archived, null)]);
@@ -158,7 +163,7 @@ void main() {
 
     expect(find.text('Answered Nov 2'), findsOneWidget);
     expect(find.text('Moved to the final round'), findsOneWidget);
-    expect(find.text('Prayed'), findsNothing);
+    expect(find.text('Pray'), findsNothing);
 
     await tester.tap(find.text('Reopen'));
     expect(calls.statuses, [(PrayerRequestStatus.pending, null)]);

@@ -127,92 +127,93 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
         ),
     };
     final category = request.category?.trim() ?? '';
-    final requested = 'requested ${_formatDay(request.requestedAt)}';
-    final meta = category.isEmpty
-        ? '${requested[0].toUpperCase()}${requested.substring(1)}'
-        : '$category · $requested';
+    final requested = 'Requested ${_formatDay(request.requestedAt)}';
+    final meta = category.isEmpty ? requested : '$category · $requested';
+    final isGeneral = request.participantIds.isEmpty;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          width: 38,
-          height: 38,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: colorScheme.greenTint,
-            shape: BoxShape.circle,
-          ),
-          child: Text(
-            widget.initials,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: colorScheme.primary,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: colorScheme.greenTint,
+                shape: BoxShape.circle,
+              ),
+              child: isGeneral
+                  ? Icon(
+                      Icons.self_improvement_outlined,
+                      size: 19,
+                      color: colorScheme.primary,
+                    )
+                  : Text(
+                      widget.initials,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: colorScheme.primary,
+                      ),
+                    ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                widget.names,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: pillBg,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                pillLabel,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: pillFg,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        InkWell(
+          onTap: widget.onOpen,
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Text(
+              request.description,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.5,
+                color: colorScheme.onSurface,
+              ),
             ),
           ),
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      widget.names,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: pillBg,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      pillLabel,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: pillFg,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              InkWell(
-                onTap: widget.onOpen,
-                borderRadius: BorderRadius.circular(6),
-                child: Text(
-                  request.description,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    height: 1.5,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                meta,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: colorScheme.secondaryText,
-                ),
-              ),
-            ],
+        const SizedBox(height: 4),
+        Text(
+          meta,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: colorScheme.secondaryText,
           ),
         ),
       ],
@@ -221,14 +222,10 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
 
   Widget _buildRecord(ColorScheme colorScheme) {
     final dates = widget.prayedDates;
-    final String record;
-    if (dates.isEmpty) {
-      record = 'Not prayed for yet';
-    } else {
-      record = 'Prayed ${dates.length}× · '
-          '${_prayedToday ? 'today' : 'last ${_formatDay(dates.last)}'}';
-    }
-    final recent = dates.reversed.take(3).toList().reversed.map(_formatDay);
+    final record = dates.isEmpty
+        ? 'Not prayed for yet'
+        : 'Prayed ${dates.length}× · '
+            '${_prayedToday ? 'today' : 'last ${_formatDay(dates.last)}'}';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -239,9 +236,10 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
       child: Row(
         children: [
           Icon(
-            Icons.check_circle_outline,
+            dates.isEmpty ? Icons.schedule : Icons.check_circle_outline,
             size: 14,
-            color: colorScheme.primary,
+            color:
+                dates.isEmpty ? colorScheme.secondaryText : colorScheme.primary,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -254,15 +252,6 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
               ),
             ),
           ),
-          if (recent.isNotEmpty)
-            Text(
-              recent.join(' · '),
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: colorScheme.secondaryText,
-              ),
-            ),
         ],
       ),
     );
@@ -306,7 +295,7 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
                     widget.onSetStatus(PrayerRequestStatus.pending, null),
                 style: TextButton.styleFrom(
                   foregroundColor: colorScheme.primary,
-                  minimumSize: const Size(0, 32),
+                  minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   textStyle: const TextStyle(
                     fontSize: 12,
@@ -398,48 +387,50 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
       children: [
         Expanded(
           child: Semantics(
+            label: prayed
+                ? 'Prayed today. Tap to undo.'
+                : 'Pray for this request.',
             toggled: prayed,
-            child: OutlinedButton.icon(
-              onPressed: widget.onTogglePrayed,
-              icon: const Icon(Icons.check, size: 14),
-              label: Text(prayed ? 'Prayed today' : 'Prayed'),
-              style: _buttonStyle(
-                colorScheme,
-                bg: prayed ? colorScheme.primary : colorScheme.greenTint,
-                fg: prayed ? colorScheme.onPrimary : colorScheme.primary,
-                border: prayed
-                    ? colorScheme.primary
-                    : colorScheme.primary.withValues(alpha: 0.2),
+            button: true,
+            child: ExcludeSemantics(
+              child: OutlinedButton.icon(
+                onPressed: widget.onTogglePrayed,
+                icon: Icon(
+                  prayed ? Icons.check : Icons.self_improvement,
+                  size: 16,
+                ),
+                label: Text(prayed ? 'Prayed today · Undo' : 'Pray'),
+                style: _buttonStyle(
+                  colorScheme,
+                  bg: prayed ? colorScheme.primary : colorScheme.greenTint,
+                  fg: prayed ? colorScheme.onPrimary : colorScheme.primary,
+                  border: prayed
+                      ? colorScheme.primary
+                      : colorScheme.primary.withValues(alpha: 0.2),
+                ),
               ),
             ),
           ),
         ),
         const SizedBox(width: 6),
-        Expanded(
-          child: OutlinedButton(
-            onPressed: () => _startComposing(PrayerRequestStatus.answered),
-            style: _neutralStyle(colorScheme),
-            child: const Text('Answered'),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: OutlinedButton(
-            onPressed: () => _startComposing(PrayerRequestStatus.archived),
-            style: _neutralStyle(colorScheme),
-            child: const Text('Archive'),
-          ),
+        PopupMenuButton<PrayerRequestStatus>(
+          tooltip: 'More prayer actions',
+          icon: Icon(Icons.more_horiz, color: colorScheme.iconColor),
+          onSelected: _startComposing,
+          itemBuilder: (context) => const [
+            PopupMenuItem(
+              value: PrayerRequestStatus.answered,
+              child: Text('Mark answered'),
+            ),
+            PopupMenuItem(
+              value: PrayerRequestStatus.archived,
+              child: Text('Archive'),
+            ),
+          ],
         ),
       ],
     );
   }
-
-  ButtonStyle _neutralStyle(ColorScheme colorScheme) => _buttonStyle(
-        colorScheme,
-        bg: colorScheme.surface,
-        fg: colorScheme.onSurface,
-        border: colorScheme.cardBorder,
-      );
 
   ButtonStyle _buttonStyle(
     ColorScheme colorScheme, {
@@ -450,7 +441,7 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
     return OutlinedButton.styleFrom(
       backgroundColor: bg,
       foregroundColor: fg,
-      minimumSize: const Size(0, 40),
+      minimumSize: const Size(0, 44),
       padding: const EdgeInsets.symmetric(horizontal: 14),
       side: BorderSide(color: border),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),

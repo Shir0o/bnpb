@@ -7,6 +7,7 @@ import '../models/prayer_request.dart';
 import '../widgets/crisp_toast.dart';
 import '../widgets/log_prayer_request_sheet.dart';
 import '../widgets/prayer_diary_card.dart';
+import '../widgets/skeleton_loader.dart';
 import 'prayer_request_details_page.dart';
 
 /// Displays every prayer request with its prayer record and quick actions.
@@ -190,7 +191,11 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
       });
     } catch (error) {
       if (!mounted) return;
-      CrispToast.show(context, 'Failed to update prayer record: $error');
+      debugPrint('Failed to update prayer record for $id: $error');
+      CrispToast.show(
+        context,
+        'Could not update the prayer record. Tap Pray to try again.',
+      );
     }
   }
 
@@ -208,7 +213,11 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
       await _loadRequests();
     } catch (error) {
       if (!mounted) return;
-      CrispToast.show(context, 'Failed to update status: $error');
+      debugPrint('Failed to update prayer request $id: $error');
+      CrispToast.show(
+        context,
+        'Could not update this prayer. Please try again.',
+      );
     }
   }
 
@@ -219,7 +228,7 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
       backgroundColor: colorScheme.surfaceTint,
       appBar: AppBar(
         centerTitle: false,
-        titleSpacing: 0,
+        titleSpacing: 16,
         title: const Text('Prayer diary'),
         actions: [
           Padding(
@@ -242,27 +251,23 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
   }
 
   Widget _buildBody() {
-    if (_isLoading && _requests.isEmpty) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: const [
-          SizedBox(height: 200),
-          Center(child: CircularProgressIndicator()),
-        ],
-      );
-    }
+    final loadingFirstPage = _isLoading && _requests.isEmpty;
 
     return Column(
       children: [
-        _buildTabs(),
+        _buildTabs(loading: loadingFirstPage),
         Expanded(
-          child: _requests.isEmpty ? _buildEmptyState() : _buildPrayerList(),
+          child: loadingFirstPage
+              ? _buildLoadingState()
+              : _requests.isEmpty
+                  ? _buildEmptyState()
+                  : _buildPrayerList(),
         ),
       ],
     );
   }
 
-  Widget _buildTabs() {
+  Widget _buildTabs({required bool loading}) {
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
@@ -270,16 +275,19 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
         color: colorScheme.surface,
         border: Border(bottom: BorderSide(color: colorScheme.cardBorder)),
       ),
-      child: Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          color: colorScheme.hairline,
-          borderRadius: BorderRadius.circular(12),
-        ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
         child: Row(
           children: [
-            for (final (label, status) in _tabs)
-              Expanded(child: _buildTab(label, status, colorScheme)),
+            for (var i = 0; i < _tabs.length; i++) ...[
+              if (i > 0) const SizedBox(width: 4),
+              _buildTab(
+                _tabs[i].$1,
+                _tabs[i].$2,
+                colorScheme,
+                loading: loading,
+              ),
+            ],
           ],
         ),
       ),
@@ -289,44 +297,75 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
   Widget _buildTab(
     String label,
     PrayerRequestStatus? status,
-    ColorScheme colorScheme,
-  ) {
+    ColorScheme colorScheme, {
+    required bool loading,
+  }) {
     final selected = _filter == status;
     final count = status == null
         ? _requests.length
         : _requests.where((r) => r.status == status).length;
-    final style = TextStyle(
-      fontSize: 12,
+    final labelStyle = TextStyle(
+      fontSize: 12.5,
       fontWeight: FontWeight.w700,
       color: selected ? colorScheme.onSurface : colorScheme.secondaryText,
     );
+    final countStyle = TextStyle(
+      fontSize: 11.5,
+      fontWeight: FontWeight.w700,
+      color: selected ? colorScheme.primary : colorScheme.secondaryText,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final countLabel =
+        loading ? 'loading' : '$count ${count == 1 ? 'request' : 'requests'}';
 
     return Semantics(
+      label: '$label, $countLabel',
       selected: selected,
       button: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _filter = status),
-        child: Container(
-          height: 48,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? colorScheme.surface : null,
-            borderRadius: BorderRadius.circular(9),
-            border: selected ? Border.all(color: colorScheme.cardBorder) : null,
-          ),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(label, style: style),
-                const SizedBox(width: 4),
-                Text('$count', style: style),
-              ],
+      excludeSemantics: true,
+      child: Material(
+        color: selected ? colorScheme.surface : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(9),
+          side: selected
+              ? BorderSide(color: colorScheme.cardBorder)
+              : BorderSide.none,
+        ),
+        child: InkWell(
+          onTap: () => setState(() => _filter = status),
+          borderRadius: BorderRadius.circular(9),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(label, style: labelStyle),
+                  const SizedBox(width: 5),
+                  Text(loading ? '—' : '$count', style: countStyle),
+                ],
+              ),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildLoadingState() {
+    return SkeletonLoader(
+      duration: const Duration(seconds: 6),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+        children: const [
+          _PrayerDiaryCardSkeleton(),
+          SizedBox(height: 10),
+          _PrayerDiaryCardSkeleton(),
+          SizedBox(height: 10),
+          _PrayerDiaryCardSkeleton(),
+        ],
       ),
     );
   }
@@ -335,7 +374,7 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
     final theme = Theme.of(context);
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 80),
+      padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
       children: [
         Icon(
           Icons.self_improvement_outlined,
@@ -344,11 +383,60 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
         ),
         const SizedBox(height: 16),
         Text(
+          'No prayers yet',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w800,
+            color: theme.colorScheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
           'Keep a record of your prayers and celebrate how they are answered.',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodyLarge?.copyWith(
             color: theme.colorScheme.secondaryText,
           ),
+        ),
+        const SizedBox(height: 20),
+        Center(
+          child: FilledButton.icon(
+            onPressed: _openLogPrayerRequestSheet,
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Log prayer request'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFilteredEmptyState() {
+    final theme = Theme.of(context);
+    final label = switch (_filter) {
+      PrayerRequestStatus.answered => 'answered',
+      PrayerRequestStatus.archived => 'archived',
+      PrayerRequestStatus.pending => 'active',
+      null => '',
+    };
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+      children: [
+        Text(
+          label.isEmpty
+              ? 'No prayers in this view yet.'
+              : 'No $label prayers yet.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: theme.colorScheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: () => setState(() => _filter = null),
+          child: const Text('Show all prayers'),
         ),
       ],
     );
@@ -360,22 +448,7 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
         : _requests.where((r) => r.status == _filter).toList();
 
     if (filtered.isEmpty) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 24),
-            child: Text(
-              'Nothing here yet.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13.5,
-                color: Theme.of(context).colorScheme.secondaryText,
-              ),
-            ),
-          ),
-        ],
-      );
+      return _buildFilteredEmptyState();
     }
 
     return ListView.builder(
@@ -459,5 +532,65 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
 
     final nickname = contact.nickname ?? '';
     return nickname.isNotEmpty ? nickname : null;
+  }
+}
+
+class _PrayerDiaryCardSkeleton extends StatelessWidget {
+  const _PrayerDiaryCardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colorScheme.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Row(
+            children: [
+              SkeletonBox(width: 38, height: 38, shape: BoxShape.circle),
+              SizedBox(width: 12),
+              Expanded(child: SkeletonBox(width: 128, height: 14)),
+              SizedBox(width: 8),
+              SkeletonBox(width: 54, height: 20),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const SkeletonBox(width: double.infinity, height: 13),
+          const SizedBox(height: 6),
+          const SkeletonBox(width: 220, height: 13),
+          const SizedBox(height: 10),
+          const SkeletonBox(width: 112, height: 10),
+          const SizedBox(height: 12),
+          const SkeletonBox(
+            width: double.infinity,
+            height: 36,
+            borderRadius: BorderRadius.all(Radius.circular(10)),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Expanded(
+                child: SkeletonBox(
+                  height: 42,
+                  borderRadius: BorderRadius.all(Radius.circular(11)),
+                ),
+              ),
+              const SizedBox(width: 6),
+              const SkeletonBox(
+                width: 42,
+                height: 42,
+                borderRadius: BorderRadius.all(Radius.circular(11)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
