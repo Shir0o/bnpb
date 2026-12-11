@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -376,4 +377,97 @@ void main() {
 
     expect(find.text('Settings'), findsOneWidget);
   });
+
+  testWidgets(
+    'Sync segments stay single-line and >= 48dp at 320px in light and dark',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      for (final brightness in Brightness.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: ThemeData(useMaterial3: true, brightness: Brightness.light),
+            darkTheme:
+                ThemeData(useMaterial3: true, brightness: Brightness.dark),
+            themeMode: brightness == Brightness.dark
+                ? ThemeMode.dark
+                : ThemeMode.light,
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: const Size(320, 568),
+                textScaler: const TextScaler.linear(1.6),
+                platformBrightness: brightness,
+              ),
+              child: const SettingsPage(),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+
+        await tester.scrollUntilVisible(
+          find.text('Local'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+
+        for (final label in const ['Local', 'Google Drive']) {
+          final text = find.text(label);
+          expect(
+            text,
+            findsOneWidget,
+            reason: '$label segment should render in ${brightness.name}',
+          );
+
+          final segment =
+              find.ancestor(of: text, matching: find.byType(InkWell)).first;
+          final size = tester.getSize(segment);
+          expect(
+            size.height,
+            greaterThanOrEqualTo(48.0),
+            reason: '$label segment must be at least 48dp tall',
+          );
+          expect(
+            size.width,
+            greaterThanOrEqualTo(48.0),
+            reason: '$label segment must be at least 48dp wide',
+          );
+
+          final paragraph = tester.renderObject<RenderParagraph>(text);
+          final boxes = paragraph.getBoxesForSelection(
+            TextSelection(
+              baseOffset: 0,
+              extentOffset: paragraph.text.toPlainText().length,
+            ),
+          );
+          final lineTops = boxes.map((box) => box.top.round()).toSet();
+          expect(
+            lineTops.length,
+            1,
+            reason: '$label must stay on a single line without wrapping',
+          );
+        }
+
+        await tester.tap(find.text('Google Drive'));
+        await tester.pumpAndSettle();
+        expect(find.text('Sign in to sync'), findsOneWidget);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('sync_type'), 'googleDrive');
+
+        await tester.tap(find.text('Local'));
+        await tester.pumpAndSettle();
+        expect(find.text('Sync Location'), findsOneWidget);
+        expect(prefs.getString('sync_type'), 'local');
+      }
+    },
+  );
 }
