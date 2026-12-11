@@ -98,9 +98,10 @@ PrayerRequest _pendingRequest() => PrayerRequest(
 Future<PrayerFakeDB> _pump(
   WidgetTester tester, {
   PrayerRequest? request,
+  bool empty = false,
 }) async {
   final db = PrayerFakeDB(
-    [request ?? _pendingRequest()],
+    [if (!empty) request ?? _pendingRequest()],
     [Contact(id: 'c1', firstName: 'Ann', lastName: 'Lee')],
   );
   DBHelper.overrideForTest(db);
@@ -123,7 +124,12 @@ void main() {
     await tester.tap(find.text('Answered').first);
     await tester.pumpAndSettle();
     expect(find.text('Ann Lee'), findsNothing);
-    expect(find.text('Nothing here yet.'), findsOneWidget);
+    expect(find.text('No answered prayers yet.'), findsOneWidget);
+    expect(find.text('Show all prayers'), findsOneWidget);
+
+    await tester.tap(find.text('Show all prayers'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ann Lee'), findsOneWidget);
   });
 
   testWidgets('Prayed toggles today without opening the detail page', (
@@ -131,14 +137,14 @@ void main() {
   ) async {
     final db = await _pump(tester);
 
-    await tester.tap(find.text('Prayed'));
+    await tester.tap(find.text('Pray'));
     await tester.pumpAndSettle();
-    expect(find.text('Prayed today'), findsOneWidget);
+    expect(find.text('Prayed today · Undo'), findsOneWidget);
     expect(find.text('Prayed 1× · today'), findsOneWidget);
     expect(db.dao.prayed[1], hasLength(1));
     expect(find.text('Prayer request details'), findsNothing);
 
-    await tester.tap(find.text('Prayed today'));
+    await tester.tap(find.text('Prayed today · Undo'));
     await tester.pumpAndSettle();
     expect(find.text('Not prayed for yet'), findsOneWidget);
   });
@@ -148,8 +154,9 @@ void main() {
   ) async {
     final db = await _pump(tester);
 
-    // The tab bar also reads "Answered"; the card action is the last match.
-    await tester.tap(find.text('Answered').last);
+    await tester.tap(find.byTooltip('More prayer actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark answered'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'She is home');
     await tester.tap(find.text('Mark answered'));
@@ -171,6 +178,14 @@ void main() {
 
     expect(find.text('General prayer'), findsOneWidget);
     expect(find.text('Ann Lee'), findsNothing);
+    expect(find.text('?'), findsNothing);
+  });
+
+  testWidgets('an empty diary offers the log action', (tester) async {
+    await _pump(tester, empty: true);
+
+    expect(find.text('No prayers yet'), findsOneWidget);
+    expect(find.text('Log prayer request'), findsOneWidget);
   });
 
   testWidgets('reopening an answered prayer moves it back to pending', (
@@ -188,6 +203,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(db.dao.statusCalls, [(1, PrayerRequestStatus.pending, null)]);
-    expect(find.text('Prayed'), findsOneWidget);
+    expect(find.text('Pray'), findsOneWidget);
   });
 }
