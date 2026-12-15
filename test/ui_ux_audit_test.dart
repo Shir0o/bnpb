@@ -245,6 +245,16 @@ void main() {
     DBHelper.resetTestOverride();
   });
 
+  /// Renders the audit with Flutter's built-in test font so the pixel-based
+  /// contrast guideline isn't skewed by bundled font anti-aliasing.
+  ThemeData auditTheme(Brightness brightness) {
+    final theme = buildAppTheme(brightness, 13.0);
+    return theme.copyWith(
+      textTheme: theme.textTheme.apply(fontFamily: 'Ahem'),
+      primaryTextTheme: theme.primaryTextTheme.apply(fontFamily: 'Ahem'),
+    );
+  }
+
   Widget createTestWidget({
     required Brightness brightness,
     required double textScale,
@@ -252,8 +262,8 @@ void main() {
   }) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(Brightness.light, 13.0),
-      darkTheme: buildAppTheme(Brightness.dark, 13.0),
+      theme: auditTheme(Brightness.light),
+      darkTheme: auditTheme(Brightness.dark),
       themeMode:
           brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
       home: MediaQuery(
