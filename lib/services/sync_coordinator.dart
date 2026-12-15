@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+import 'package:bnpb/services/sync_cipher.dart';
 
 class SyncCoordinator {
   static const _lastExportKey = 'sync_last_export_time';
@@ -24,7 +25,10 @@ class SyncCoordinator {
 
   final DBHelper _db;
 
-  SyncCoordinator(this._db);
+  /// When set, new deltas are encrypted with this shared sync passphrase.
+  String? syncPassphrase;
+
+  SyncCoordinator(this._db, {this.syncPassphrase});
 
   Future<String> getDeviceId() async {
     final prefs = await SharedPreferences.getInstance();
@@ -158,12 +162,15 @@ class SyncCoordinator {
     };
 
     final jsonStr = jsonEncode(data);
+    final content = (syncPassphrase?.isNotEmpty ?? false)
+        ? SyncCipher.encryptPayload(jsonStr, syncPassphrase!)
+        : jsonStr;
     final deviceId = await getDeviceId();
     final successTimestamp = now.millisecondsSinceEpoch;
     final filename = '${deviceId}_${successTimestamp}_data.json';
 
     final tempFile = File(p.join(syncDir.path, '$filename.tmp'));
-    await tempFile.writeAsString(jsonStr, flush: true);
+    await tempFile.writeAsString(content, flush: true);
     final finalFile = File(p.join(syncDir.path, filename));
     await tempFile.rename(finalFile.path);
 
@@ -213,8 +220,25 @@ class SyncCoordinator {
         final content = await file.readAsString();
         if (content.isEmpty) continue;
 
-        final data = jsonDecode(content);
-        if (data is! Map<String, dynamic> || !data.containsKey('version')) {
+        final decoded = jsonDecode(content);
+        Map<String, dynamic> data;
+        if (SyncCipher.isEncryptedEnvelope(decoded)) {
+          final passphrase = syncPassphrase;
+          if (passphrase == null || passphrase.isEmpty) {
+            debugPrint(
+              'Skipping encrypted sync file ${p.basename(file.path)}: '
+              'no sync passphrase configured',
+            );
+            continue;
+          }
+          data = SyncCipher.decryptPayload(
+            decoded as Map<String, dynamic>,
+            passphrase,
+          );
+        } else if (decoded is Map<String, dynamic> && decoded.containsKey('version')) {
+          // Legacy plaintext delta; still import so old devices migrate.
+          data = decoded;
+        } else {
           continue;
         }
 

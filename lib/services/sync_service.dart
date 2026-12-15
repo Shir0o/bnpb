@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 
 import '../db/db_helper.dart';
+import 'security_service.dart';
 import 'reminder_coordinator.dart';
 
 enum SyncType { local, googleDrive }
@@ -301,7 +302,34 @@ class SyncService {
     }
   }
 
+  Future<String?> getSyncPassphrase() async {
+    try {
+      return await SecurityService().getSyncPassphrase();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> hasSyncPassphrase() async {
+    try {
+      return await SecurityService().hasSyncPassphrase();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> setSyncPassphrase(String? passphrase) =>
+      SecurityService().setSyncPassphrase(passphrase);
+
+  Future<void> _prepareCoordinatorEncryption() async {
+    final passphrase = await getSyncPassphrase();
+    if (passphrase != null && passphrase.isNotEmpty) {
+      _coordinator.syncPassphrase = passphrase;
+    }
+  }
+
   Future<bool> _performLocalSync() async {
+    await _prepareCoordinatorEncryption();
     final syncDirPath = await getSyncDirectory();
     if (syncDirPath == null) return false;
     final syncDir = Directory(syncDirPath);
@@ -323,6 +351,7 @@ class SyncService {
   }
 
   Future<bool> _performGoogleSync() async {
+    await _prepareCoordinatorEncryption();
     final user = await _googleDrive.currentUser;
     if (user == null) {
       if (kDebugMode) {

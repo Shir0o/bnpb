@@ -40,6 +40,7 @@ class SecurityService {
   static const _passwordHashKey = 'lock_password_hash';
   static const _passwordSaltKey = 'lock_password_salt';
   static const _biometricToggleKey = 'lock_biometric_enabled';
+  static const _syncPassphraseKey = 'sync_passphrase';
 
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
   final LocalAuthentication _localAuth = LocalAuthentication();
@@ -154,6 +155,30 @@ class SecurityService {
     return _secureEquals(computed.codeUnits, storedHash.codeUnits);
   }
 
+  /// Whether a shared sync passphrase has been configured.
+  Future<bool> hasSyncPassphrase() async {
+    final value = await _secureStorage.read(key: _syncPassphraseKey);
+    return value != null && value.isNotEmpty;
+  }
+
+  /// Returns the shared sync passphrase from secure storage, if configured.
+  Future<String?> getSyncPassphrase() async {
+    final value = await _secureStorage.read(key: _syncPassphraseKey);
+    return (value == null || value.isEmpty) ? null : value;
+  }
+
+  /// Sets or clears the shared sync passphrase.
+  Future<void> setSyncPassphrase(String? passphrase) async {
+    if (passphrase == null || passphrase.trim().isEmpty) {
+      await _secureStorage.delete(key: _syncPassphraseKey);
+      return;
+    }
+    await _secureStorage.write(
+      key: _syncPassphraseKey,
+      value: passphrase.trim(),
+    );
+  }
+
   /// Whether biometric authentication is currently toggled on.
   Future<bool> isBiometricEnabled() async {
     final value = await _secureStorage.read(key: _biometricToggleKey);
@@ -226,6 +251,7 @@ class SecurityService {
     await _secureStorage.delete(key: _passwordSaltKey);
     await _secureStorage.delete(key: _biometricToggleKey);
     await _secureStorage.delete(key: _mcpBearerTokenKey);
+    await _secureStorage.delete(key: _syncPassphraseKey);
 
     // 3. Securely wipe and remove database files.
     if (await dbFile.exists()) {
