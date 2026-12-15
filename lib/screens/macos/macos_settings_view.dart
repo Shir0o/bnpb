@@ -105,6 +105,7 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
   // Sync & backup
   String? _syncPath;
   SyncType _syncType = SyncType.local;
+  bool _hasSyncPassphrase = false;
   SyncConfigurationStatus? _configurationStatus;
   GoogleSignInAccount? _googleUser;
   bool _isSyncing = false;
@@ -152,6 +153,7 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
 
     final syncPath = await _syncService.getSyncDirectory();
     final syncType = await _syncService.getSyncType();
+    final hasSyncPassphrase = await _syncService.hasSyncPassphrase();
     final configurationStatus = await _syncService.getConfigurationStatus();
     final googleUser = await _googleDriveService.currentUser;
 
@@ -191,6 +193,7 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
     setState(() {
       _syncPath = syncPath;
       _syncType = syncType;
+      _hasSyncPassphrase = hasSyncPassphrase;
       _configurationStatus = configurationStatus;
       _googleUser = googleUser;
       _globalDefaults = globalDefaults;
@@ -1245,6 +1248,69 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
 
   // ---------- Sync & backup ----------
 
+  Future<void> _editSyncPassphrase() async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          _hasSyncPassphrase ? 'Change sync passphrase' : 'Set sync passphrase',
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Use the same passphrase on every device. New sync files are '
+              'encrypted with it; files already in the sync folder keep the '
+              'passphrase they were written with.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              obscureText: true,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Passphrase (8+ characters)',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          if (_hasSyncPassphrase)
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(''),
+              child: const Text('Clear'),
+            ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result == null || !mounted) return;
+    if (result.isNotEmpty && result.length < 8) {
+      CrispToast.show(context, 'Passphrase must be at least 8 characters');
+      return;
+    }
+    await _syncService.setSyncPassphrase(result.isEmpty ? null : result);
+    if (!mounted) return;
+    setState(() => _hasSyncPassphrase = result.isNotEmpty);
+    CrispToast.show(
+      context,
+      result.isEmpty
+          ? 'Sync passphrase cleared'
+          : 'Sync passphrase saved',
+    );
+  }
+
   Future<void> _performManualSync() async {
     if (_isSyncing) return;
     setState(() {
@@ -1375,6 +1441,25 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
                         onTap: _signInWithGoogle,
                       ),
               ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        _card(
+          colorScheme,
+          rows: [
+            _row(
+              colorScheme,
+              icon: Icons.lock_outline,
+              title: 'Sync passphrase',
+              subtitle: _hasSyncPassphrase
+                  ? 'Set — new sync files are encrypted'
+                  : 'Not set — sync files are plaintext',
+              trailing: _pillButton(
+                colorScheme,
+                _hasSyncPassphrase ? 'Change' : 'Set',
+                onTap: _editSyncPassphrase,
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 20),

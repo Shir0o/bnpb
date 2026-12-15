@@ -23,17 +23,18 @@ developers have no access to your information.
 
 ## Sync & Backups
 BNPB provides options to keep your data safe across devices:
-- **Local Sync:** You may choose a folder on your device (or a shared cloud folder 
-  like iCloud, OneDrive, or Dropbox) to store a backup. Only the encrypted 
-  database file is copied.
-- **Google Drive Sync:** If enabled, BNPB uses Google Drive to sync your encrypted 
-  database. This uses the "App Data Folder" scope, meaning the files are 
-  invisible to you in the standard Drive interface and are only accessible by 
-  BNPB. 
-  While the app is open in the foreground, BNPB checks your Drive sync folder
-  and uploads your changes about every 10 seconds so your devices stay in step.
-  It never syncs in the background and sends nothing anywhere except your own
-  Google Drive.
+- **Local Sync and Google Drive Sync:** BNPB exchanges delta files rather than
+  database copies. When you set a shared sync passphrase in Settings, new sync
+  files are encrypted with AES-256-CBC and HMAC-SHA256 using a PBKDF2-HMAC-SHA256
+  key derived from that passphrase. Use the same passphrase on every device.
+  Without the passphrase, encrypted files cannot be read; files written before a
+  passphrase is set remain plaintext.
+- **Google Drive Sync:** Uses a regular visible Drive folder named `BNPB-Sync`
+  (not the App Data Folder), with only the Drive file and read-only scopes
+  needed for that folder. While the app is open in the foreground, BNPB checks
+  that folder and uploads your changes about every 10 seconds so your devices
+  stay in step. It never syncs in the background and sends nothing anywhere
+  except your own Google Drive.
 - **Google Identity:** When signing in for Google Drive sync, BNPB only uses your 
   identity to facilitate the connection to your storage. We do not store your 
   profile information or track your Google account activity.
@@ -103,6 +104,6 @@ external model.
   personal data management and the storage of sensitive information.
 
 ## Questions & changes
-BNPB is a proprietary tool and its source code is not publicly available. 
+BNPB is a personal tool. 
 Please report any security concerns or policy gaps through the official 
 support channels.

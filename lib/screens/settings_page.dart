@@ -66,6 +66,7 @@ class _SettingsPageState extends State<SettingsPage>
   String? _syncPath;
   DateTime? _lastBackupTime;
   SyncType _syncType = SyncType.local;
+  bool _hasSyncPassphrase = false;
   GoogleSignInAccount? _googleUser;
   String _sttFolderName = TimeTrackerSyncService.defaultDriveFolderName;
   String _sttMarkers = TimeTrackerSyncService.defaultNameMarkers.join(', ');
@@ -123,6 +124,7 @@ class _SettingsPageState extends State<SettingsPage>
     _syncPath = await SyncService().getSyncDirectory();
     _lastBackupTime = await SyncService().getLastBackupTime();
     _syncType = await SyncService().getSyncType();
+    _hasSyncPassphrase = await SyncService().hasSyncPassphrase();
     _sttFolderName = await _timeTrackerService.getDriveFolderName();
     _sttMarkers = (await _timeTrackerService.getNameMarkers()).join(', ');
     _dismissedRecordCount = await _loadDismissedRecordCount();
@@ -552,6 +554,18 @@ class _SettingsPageState extends State<SettingsPage>
                   tooltip: 'Sync now',
                   onPressed: _performSync,
                 ),
+        ),
+        const Divider(height: 1, indent: 16, endIndent: 16),
+        ListTile(
+          leading: const Icon(Icons.lock_outline),
+          title: const Text('Sync passphrase'),
+          subtitle: Text(
+            _hasSyncPassphrase
+                ? 'Set — new sync files are encrypted'
+                : 'Not set — sync files are plaintext',
+          ),
+          trailing: const Icon(Icons.edit_outlined, size: 20),
+          onTap: _editSyncPassphrase,
         ),
         const Divider(height: 1, indent: 16, endIndent: 16),
         ListTile(
@@ -1056,12 +1070,14 @@ class _SettingsPageState extends State<SettingsPage>
     final syncPath = await SyncService().getSyncDirectory();
     final lastBackupTime = await SyncService().getLastBackupTime();
     final syncType = await SyncService().getSyncType();
+    final hasSyncPassphrase = await SyncService().hasSyncPassphrase();
     final googleUser = await GoogleDriveService().currentUser;
     if (mounted) {
       setState(() {
         _syncPath = syncPath;
         _lastBackupTime = lastBackupTime;
         _syncType = syncType;
+        _hasSyncPassphrase = hasSyncPassphrase;
         _googleUser = googleUser;
       });
     }
@@ -1072,6 +1088,69 @@ class _SettingsPageState extends State<SettingsPage>
     if (!mounted) return;
     CrispToast.show(context, 'Resending $count review record(s)...');
     await _performSync();
+  }
+
+  Future<void> _editSyncPassphrase() async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          _hasSyncPassphrase ? 'Change sync passphrase' : 'Set sync passphrase',
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Use the same passphrase on every device. New sync files are '
+              'encrypted with it; files already in the sync folder keep the '
+              'passphrase they were written with.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              obscureText: true,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Passphrase (8+ characters)',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          if (_hasSyncPassphrase)
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(''),
+              child: const Text('Clear'),
+            ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result == null || !mounted) return;
+    if (result.isNotEmpty && result.length < 8) {
+      CrispToast.show(context, 'Passphrase must be at least 8 characters');
+      return;
+    }
+    await SyncService().setSyncPassphrase(result.isEmpty ? null : result);
+    if (!mounted) return;
+    setState(() => _hasSyncPassphrase = result.isNotEmpty);
+    CrispToast.show(
+      context,
+      result.isEmpty
+          ? 'Sync passphrase cleared'
+          : 'Sync passphrase saved',
+    );
   }
 
   Future<void> _performSync() async {

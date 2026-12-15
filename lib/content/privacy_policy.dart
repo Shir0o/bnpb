@@ -25,13 +25,15 @@ Data storage & encryption
 
 Sync & Backups
 BNPB provides options to keep your data safe across devices:
-• Local Sync: You may choose a folder on your device (or a shared cloud folder 
-  like iCloud, OneDrive, or Dropbox) to store a backup. Only the encrypted 
-  database file is copied.
-• Google Drive Sync: If enabled, BNPB uses Google Drive to sync your encrypted 
-  database. This uses the "App Data Folder" scope, meaning the files are 
-  invisible to you in the standard Drive interface and are only accessible by 
-  BNPB. 
+• Local Sync and Google Drive Sync exchange encrypted delta files, not copies 
+  of the database. When you set a shared sync passphrase in Settings, new sync 
+  files are encrypted with AES-256-CBC and HMAC-SHA256 using a key derived from 
+  that passphrase with PBKDF2-HMAC-SHA256. Use the same passphrase on every 
+  device you sync. Without the passphrase, encrypted files cannot be read; files 
+  written before a passphrase is set remain plaintext.
+• Google Drive Sync uses a regular visible Drive folder named "BNPB-Sync" (not 
+  the App Data Folder). BNPB requests only the Drive file and read-only scopes 
+  needed for that folder.
 • Google Identity: When signing in for Google Drive sync, BNPB only uses your 
   identity to facilitate the connection to your storage. We do not store your 
   profile information or track your Google account activity.
@@ -74,7 +76,8 @@ Exports
 
 Deletion & retention
 • The “Securely purge all data” action in Settings overwrites the encrypted 
-  database, removes local backups, clears encryption keys, removes any 
+  database, removes local backups, clears encryption keys (including the sync 
+  passphrase), removes any 
   leftovers from the removed in-app AI features (provider keys, ai.* 
   preferences, downloaded model files, and the vector index), and cancels 
   all scheduled notifications.
@@ -90,7 +93,6 @@ Personal usage guidelines
   personal data management and the storage of sensitive information.
 
 Questions & changes
-BNPB is a proprietary tool and its source code is not publicly available. 
-Please report any security concerns or policy gaps through the official 
-support channels.
+BNPB is a personal tool. Please report any security concerns or policy gaps 
+through the official support channels.
 ''';
