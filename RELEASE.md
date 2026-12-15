@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.24.2](https://github.com/Shir0o/bnpb/compare/v1.24.1...v1.24.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **privacy:** bundle PlusJakartaSans fonts, hash cursors, harden wipe ([#413](https://github.com/Shir0o/bnpb/issues/413)) ([0de650d](https://github.com/Shir0o/bnpb/commit/0de650dc5522af73d5c0cb0f0c3458829437e02a))
+
 ## [1.24.1](https://github.com/Shir0o/bnpb/compare/v1.24.0...v1.24.1) (2026-12-11)
 
 
