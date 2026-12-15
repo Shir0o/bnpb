@@ -31,7 +31,7 @@ jobs:
           fi
 
       - name: Run release-please
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5
         with:
           # RELEASE_PLEASE_TOKEN is a fine-grained PAT scoped to this repository
           # with only contents:write and pull-requests:write. It is required
