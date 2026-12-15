@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bnpb/services/sync_coordinator.dart';
 import 'package:bnpb/services/google_drive_service.dart';
+import 'package:crypto/crypto.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -138,10 +140,7 @@ class SyncService {
 
     if (generation != _liveSyncGeneration) return;
     _liveSyncTimer?.cancel();
-    _liveSyncTimer = Timer(
-      _liveSyncInterval,
-      () => _liveSyncTick(generation),
-    );
+    _liveSyncTimer = Timer(_liveSyncInterval, () => _liveSyncTick(generation));
   }
 
   @visibleForTesting
@@ -343,8 +342,17 @@ class SyncService {
       // 1. Download files from Google Drive to temp dir. After the first
       // sync, only list files created since the cursor.
       final prefs = await SharedPreferences.getInstance();
-      final cursorKey = '$_prefKeyDriveCursorPrefix${user.email}';
-      final cursorIso = prefs.getString(cursorKey);
+      final cursorKey =
+          '$_prefKeyDriveCursorPrefix${sha256.convert(utf8.encode(user.email))}';
+      final legacyCursorKey = '$_prefKeyDriveCursorPrefix${user.email}';
+      final cursorIso =
+          prefs.getString(cursorKey) ?? prefs.getString(legacyCursorKey);
+      if (prefs.containsKey(legacyCursorKey)) {
+        if (cursorIso != null && !prefs.containsKey(cursorKey)) {
+          await prefs.setString(cursorKey, cursorIso);
+        }
+        await prefs.remove(legacyCursorKey);
+      }
       final remoteFiles = cursorIso == null
           ? await _googleDrive.listSyncFiles()
           : await _googleDrive.listSyncFilesCreatedSince(

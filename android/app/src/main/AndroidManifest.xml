@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
+        android:allowBackup="false"
         android:label="BNPB"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

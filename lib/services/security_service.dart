@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import '../constants/storage.dart';
@@ -50,15 +51,19 @@ class SecurityService {
       if (existing != null && existing.isNotEmpty) {
         return existing;
       }
-    } catch (e) {
-      debugPrint('Secure storage read failed, checking fallback: $e');
+    } catch (_) {
+      if (kDebugMode) {
+        debugPrint('Secure storage read failed, checking fallback.');
+      }
     }
 
     try {
       final fallback = await _getFallbackKey();
       if (fallback != null) return fallback;
-    } catch (e) {
-      debugPrint('Fallback read failed: $e');
+    } catch (_) {
+      if (kDebugMode) {
+        debugPrint('Fallback key read failed.');
+      }
     }
 
     final random = Random.secure();
@@ -67,8 +72,10 @@ class SecurityService {
 
     try {
       await _secureStorage.write(key: _dbKeyStorageKey, value: encoded);
-    } catch (e) {
-      debugPrint('Secure storage write failed, saving to fallback: $e');
+    } catch (_) {
+      if (kDebugMode) {
+        debugPrint('Secure storage write failed, saving to fallback.');
+      }
       await _saveFallbackKey(encoded);
     }
     return encoded;
@@ -238,12 +245,44 @@ class SecurityService {
     // Also close any other cached databases and handle sqflite cleanup.
     await closeDatabases();
 
-    // 4. Clean up backups.
+    // 4. Clean up backups and fallback key.
     if (await backupDir.exists()) {
       final backups = await backupDir.list().toList();
       await Future.wait(backups.whereType<File>().map(_securelyWipeFile));
       await backupDir.delete(recursive: true);
     }
+
+    final supportDir = await getApplicationSupportDirectory();
+    final fallbackKeyFile = File(p.join(supportDir.path, '.db_key'));
+    if (await fallbackKeyFile.exists()) {
+      await _securelyWipeFile(fallbackKeyFile);
+    }
+
+    // Clear sync configuration/cursors and any local sync files.
+    final prefs = await SharedPreferences.getInstance();
+    final syncDirPath = prefs.getString('sync_directory_path');
+    if (syncDirPath != null && syncDirPath.trim().isNotEmpty) {
+      final syncDir = Directory(syncDirPath);
+      if (await syncDir.exists()) {
+        final syncFiles = await syncDir.list().toList();
+        await Future.wait(
+          syncFiles.whereType<File>().where((file) {
+            final name = p.basename(file.path);
+            return name.endsWith('_data.json') ||
+                name.endsWith('_data.json.tmp');
+          }).map(_securelyWipeFile),
+        );
+      }
+    }
+    final syncPrefKeys = prefs
+        .getKeys()
+        .where((key) => key.startsWith('google_drive_sync_cursor_'))
+        .toList();
+    for (final key in syncPrefKeys) {
+      await prefs.remove(key);
+    }
+    await prefs.remove('sync_directory_path');
+    await prefs.remove('sync_type');
 
     // 5. Remove every remaining in-app AI artifact (model files, semantic
     // vector index, provider credentials, ai.* preferences). These don't

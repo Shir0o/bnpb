@@ -235,6 +235,7 @@ ThemeData buildAppTheme(Brightness brightness, double baseFontSize) {
 }
 
 Future<void> main() async {
+  GoogleFonts.config.allowRuntimeFetching = false;
   try {
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       if (Platform.isMacOS) {
