@@ -2,6 +2,14 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.27.0](https://github.com/Shir0o/bnpb/compare/v1.26.0...v1.27.0) (2026-12-16)
+
+
+### Features
+
+* **sync:** add format-v2 sync encryption with a wrapped sync key ([#419](https://github.com/Shir0o/bnpb/issues/419)) ([1daee01](https://github.com/Shir0o/bnpb/commit/1daee01e0590677792137fd728840896e30a5e4c))
+* **sync:** migrate sync files and add sync encryption settings ([#420](https://github.com/Shir0o/bnpb/issues/420)) ([294afda](https://github.com/Shir0o/bnpb/commit/294afda533378a0965243d4497fcb2cffc895941))
+
 ## [1.26.0](https://github.com/Shir0o/bnpb/compare/v1.25.0...v1.26.0) (2026-12-16)
 
 
