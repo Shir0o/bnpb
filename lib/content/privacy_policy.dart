@@ -25,12 +25,29 @@ Data storage & encryption
 
 Sync & Backups
 BNPB provides options to keep your data safe across devices:
-• Local Sync and Google Drive Sync exchange encrypted delta files, not copies 
-  of the database. When you set a shared sync passphrase in Settings, new sync 
-  files are encrypted with AES-256-CBC and HMAC-SHA256 using a key derived from 
-  that passphrase with PBKDF2-HMAC-SHA256. Use the same passphrase on every 
-  device you sync. Without the passphrase, encrypted files cannot be read; files 
-  written before a passphrase is set remain plaintext.
+• Local Sync and Google Drive Sync exchange delta files (only what changed), 
+  not copies of the database. Sync encryption is optional and stays off until 
+  you turn it on in Settings. While it is off, sync files are plain JSON that 
+  anyone with access to the sync folder can read.
+• With sync encryption on, every sync file is encrypted with AES-256-GCM using 
+  a random sync key. The sync key is kept in the sync folder as 
+  "bnpb-sync-key.json", wrapped with a key derived from your sync passphrase 
+  (at least 12 characters) by Argon2id (64 MiB, 3 passes), and optionally with 
+  a recovery code shown once. Each device stores only the sync key in its 
+  device key store, never the passphrase. A device with the sync key does not 
+  import unencrypted sync files; "Encrypt existing sync files" converts them.
+• Recovery: on a new device or after a reinstall, enter the passphrase or the 
+  recovery code. If both are lost and no device still has the sync key, the 
+  encrypted sync copy cannot be recovered; the data on your devices is not 
+  affected. Anyone who gets the key file (for example, through your Google 
+  account) can try to guess the passphrase offline, so use a long, generated 
+  passphrase kept in a password manager.
+• Converting sync files writes each new copy as a new file and permanently 
+  deletes the old one (not to Drive's Trash) only after checking the copy. A 
+  cloud-synced local folder (iCloud, Dropbox, OneDrive) may keep earlier 
+  versions of deleted files under its own retention rules. Files written by 
+  BNPB 1.25 with the earlier sync passphrase (AES-256-CBC with HMAC-SHA256, 
+  PBKDF2) can still be read and are converted too.
 • Google Drive Sync uses a regular visible Drive folder named "BNPB-Sync" (not 
   the App Data Folder). BNPB requests only the Drive file and read-only scopes 
   needed for that folder.
@@ -77,7 +94,9 @@ Exports
 Deletion & retention
 • The “Securely purge all data” action in Settings overwrites the encrypted 
   database, removes local backups, clears encryption keys (including the sync 
-  passphrase), removes any 
+  key and any earlier sync passphrase), overwrites the sync files in a local 
+  sync folder (the shared, passphrase-protected key file is left for your 
+  other devices), removes any 
   leftovers from the removed in-app AI features (provider keys, ai.* 
   preferences, downloaded model files, and the vector index), and cancels 
   all scheduled notifications.
