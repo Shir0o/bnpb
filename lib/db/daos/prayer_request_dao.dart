@@ -124,6 +124,23 @@ class PrayerRequestDao extends BaseDao {
     );
   }
 
+  /// Replaces the outcome/reflection note without changing status or dates.
+  ///
+  /// Passing an empty string clears the note. [updatedAt] is bumped for sync.
+  Future<void> updateReflectionNotes(int requestId, String? note) async {
+    final cleaned = note?.trim();
+    final db = await database;
+    await db.update(
+      'prayer_requests',
+      {
+        'reflectionNotes': (cleaned == null || cleaned.isEmpty) ? null : cleaned,
+        'updatedAt': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: 'id = ?',
+      whereArgs: [requestId],
+    );
+  }
+
   /// Days each request was prayed for, ascending, as the earliest log time on
   /// each local calendar day (entries synced from two devices for the same day
   /// count once). Requests never prayed for are absent from the map.
