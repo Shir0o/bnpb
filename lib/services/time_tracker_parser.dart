@@ -431,17 +431,30 @@ class TimeTrackerParser {
 
     for (final token in rawTokens) {
       // 1. Remove every multi-word/full-name match so the words around it
-      // are still matched below.
+      // are still matched below. If two contacts share the exact same
+      // signature, leave it unmatched rather than linking both.
       var remaining = token;
-      for (final (contact, phrase) in phrases) {
+      for (final (_, phrase) in phrases) {
         final regex = _wordBoundaryPattern(phrase);
-        if (regex.hasMatch(remaining)) {
-          matchedIds.add(contact.id);
-          remaining = remaining.replaceFirst(regex, ' ');
+        if (!regex.hasMatch(remaining)) continue;
+        final samePhrase = phrases
+            .where(
+              (p) =>
+                  p.$2.toLowerCase() == phrase.toLowerCase() &&
+                  regex.hasMatch(remaining),
+            )
+            .map((p) => p.$1.id)
+            .toSet();
+        if (samePhrase.length == 1) {
+          matchedIds.add(samePhrase.single);
         }
+        remaining = remaining.replaceFirst(regex, ' ');
       }
 
-      // 2. Match first names or nicknames word by word.
+      // 2. Match first names or nicknames word by word. A word shared by
+      // several contacts (for example two different people named "Alice")
+      // is ambiguous; leave it for the staging sheet's manual picker instead
+      // of silently linking both.
       final words =
           remaining.split(RegExp(r'[\s\-]+')).where((w) => w.isNotEmpty);
       for (final word in words) {
@@ -449,6 +462,7 @@ class TimeTrackerParser {
             word.replaceAll(RegExp(r'[^\p{L}\p{N}_]', unicode: true), '');
         if (cleanWord.isEmpty) continue;
 
+        final wordMatches = <String>{};
         for (final contact in contacts) {
           final firstName = contact.firstName.trim();
           final nickname = contact.nickname?.trim();
@@ -460,8 +474,11 @@ class TimeTrackerParser {
               nickname.toLowerCase() == cleanWord.toLowerCase();
 
           if (isFirstName || isNickname) {
-            matchedIds.add(contact.id);
+            wordMatches.add(contact.id);
           }
+        }
+        if (wordMatches.length == 1) {
+          matchedIds.addAll(wordMatches);
         }
       }
     }
