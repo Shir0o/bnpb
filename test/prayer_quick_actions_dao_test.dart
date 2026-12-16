@@ -207,6 +207,30 @@ void main() {
       expect(r['archivedAt'], isNull);
       expect(r['reflectionNotes'], isNull);
     });
+
+    test('updateReflectionNotes keeps status and dates intact', () async {
+      final dao = dbHelper.prayerRequestDao;
+      final id = (await insertRequest()).id!;
+      final answeredOn = DateTime(2026, 11, 1, 10);
+      await dao.setStatus(
+        id,
+        PrayerRequestStatus.answered,
+        comment: 'Initial note',
+        now: answeredOn,
+      );
+
+      await dao.updateReflectionNotes(id, '  Later reflection  ');
+      var r = await row(id);
+      expect(r['status'], 'answered');
+      expect(r['answeredAt'], answeredOn.toIso8601String());
+      expect(r['reflectionNotes'], 'Later reflection');
+
+      await dao.updateReflectionNotes(id, '   ');
+      r = await row(id);
+      expect(r['status'], 'answered');
+      expect(r['answeredAt'], answeredOn.toIso8601String());
+      expect(r['reflectionNotes'], isNull);
+    });
   });
 
   test('createForEachContact inserts one request per contact', () async {

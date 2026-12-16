@@ -19,6 +19,7 @@ class PrayerDiaryCard extends StatefulWidget {
     required this.onOpen,
     required this.onTogglePrayed,
     required this.onSetStatus,
+    required this.onEditNote,
     this.now,
   });
 
@@ -37,6 +38,9 @@ class PrayerDiaryCard extends StatefulWidget {
   /// Moves the request to a status; [comment] is null when left blank.
   final Future<void> Function(PrayerRequestStatus status, String? comment)
       onSetStatus;
+
+  /// Updates the outcome note without changing status or dates.
+  final Future<void> Function(String? note) onEditNote;
 
   /// Overrides "today" for tests.
   final DateTime? now;
@@ -61,6 +65,21 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
   void _startComposing(PrayerRequestStatus status) {
     _comment.clear();
     setState(() => _composing = status);
+  }
+
+  Future<void> _editNote() async {
+    final request = widget.request;
+    final answered = request.status == PrayerRequestStatus.answered;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _NoteEditorDialog(
+        title: answered ? 'Edit answer note' : 'Edit archive note',
+        hint: answered ? 'How was it answered?' : 'Why was it archived?',
+        initialText: request.reflectionNotes ?? '',
+      ),
+    );
+    if (result == null) return;
+    await widget.onEditNote(result.isEmpty ? null : result);
   }
 
   Future<void> _confirm() async {
@@ -290,6 +309,17 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
                   ),
                 ),
               ),
+              IconButton(
+                onPressed: _editNote,
+                tooltip: 'Edit note',
+                icon: Icon(
+                  Icons.edit_outlined,
+                  size: 18,
+                  color: colorScheme.iconColor,
+                ),
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                padding: EdgeInsets.zero,
+              ),
               TextButton(
                 onPressed: () =>
                     widget.onSetStatus(PrayerRequestStatus.pending, null),
@@ -308,14 +338,21 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
           ),
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: Text(
-              comment.isEmpty ? 'No comment' : comment,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.45,
-                color: comment.isEmpty
-                    ? colorScheme.secondaryText
-                    : colorScheme.onSurface,
+            child: InkWell(
+              onTap: _editNote,
+              borderRadius: BorderRadius.circular(6),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(
+                  comment.isEmpty ? 'Add a note' : comment,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.45,
+                    color: comment.isEmpty
+                        ? colorScheme.secondaryText
+                        : colorScheme.onSurface,
+                  ),
+                ),
               ),
             ),
           ),
@@ -465,5 +502,66 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
     final format =
         date.year == _today.year ? DateFormat.MMMd() : DateFormat.yMMMd();
     return format.format(date);
+  }
+}
+
+
+class _NoteEditorDialog extends StatefulWidget {
+  const _NoteEditorDialog({
+    required this.title,
+    required this.hint,
+    required this.initialText,
+  });
+
+  final String title;
+  final String hint;
+  final String initialText;
+
+  @override
+  State<_NoteEditorDialog> createState() => _NoteEditorDialogState();
+}
+
+class _NoteEditorDialogState extends State<_NoteEditorDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        minLines: 3,
+        maxLines: 6,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(hintText: widget.hint),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(''),
+          child: const Text('Clear'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+          child: const Text('Save'),
+        ),
+      ],
+    );
   }
 }
