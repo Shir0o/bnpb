@@ -29,6 +29,15 @@ void main() {
     'recovery code',
     'permanently deletes the old one',
     'never the passphrase',
+    '.db_key',
+    'soft-delete tombstones',
+    'not pruned automatically',
+    'Automatic CSV import',
+    'drive.readonly',
+    'California resident',
+    'not sell personal information',
+    'github.com/Shir0o/bnpb/issues',
+    '45 days',
   ];
   final stale = [
     'Only the encrypted database file is copied',

@@ -17,6 +17,11 @@ developers have no access to your information.
 - The encryption key is generated locally and saved in the device key store via
   Flutter Secure Storage (e.g., Keychain on iOS/macOS, Keystore on Android). 
   This key never leaves your device.
+- If platform secure storage is unavailable, the database key is saved in a
+  private fallback file named `.db_key` in the app's support directory; BNPB
+  uses it only when secure storage fails, and “Securely purge all data”
+  overwrites it. We are evaluating removing this plaintext fallback in a future
+  release after migration to the OS key store.
 - On-device analytics (such as time investment charts and interaction gaps) are 
   calculated locally from your encrypted data. No usage metrics are transmitted 
   to any external service.
@@ -56,6 +61,21 @@ BNPB provides options to keep your data safe across devices:
 - **Google Identity:** When signing in for Google Drive sync, BNPB only uses your 
   identity to facilitate the connection to your storage. We do not store your 
   profile information or track your Google account activity.
+- **Sync files are not pruned automatically.** BNPB writes new delta files as
+  changes happen and keeps them in the sync folder until you delete them;
+  converting files deletes the old file only after checking a verified copy.
+- **Deleted records are kept as soft-delete tombstones** in the local database
+  and future sync files so other devices delete them too. Tombstones are not
+  pruned automatically; “Securely purge all data” removes them on that device.
+  A deleted contact's visible history and reminders disappear from the app
+  immediately.
+- **Automatic CSV import (optional):** When Google Drive time tracking sync is
+  enabled, BNPB uses `drive.readonly` to read the newest
+  `tempo_records_automatic*.csv` or `stt_records_automatic*.csv` file in your
+  configured time tracking folder (default `Time Track`). It parses only rows
+  tagged `Contact` and stages them for review; the CSV stays in your Google
+  Drive and is not uploaded elsewhere. Staged candidates, raw comments, and
+  decisions sync like other data if sync is enabled.
 
 ## Local MCP server (optional, macOS)
 - **Off by default.** The local Model Context Protocol server runs only when
@@ -116,6 +136,22 @@ external model.
 - Deleting a contact removes all associated history and reminders from the 
   local database immediately.
 
+## Your privacy rights & contact
+- BNPB is a personal, local-first tool. We do not operate a server that holds
+  your data, and we do not sell personal information or share it for
+  cross-context behavioral advertising.
+- You can access, correct, export, or delete your data directly in the app.
+  Deleting a contact hides it and its history immediately; “Securely purge all
+  data” removes the local database, backups, keys, and local sync files.
+  Because the data is on your devices and in your own Google Drive, the
+  developer cannot access or delete it for you.
+- If you are a California resident, you have the right to know what personal
+  information is collected, to correct or delete it, to opt out of its sale or
+  sharing (we do neither), and not to be discriminated against for exercising
+  these rights. Use the in-app controls above to make a request, or raise
+  privacy questions at https://github.com/Shir0o/bnpb/issues. We will respond
+  to requests about this policy within 45 days.
+
 ## Personal usage guidelines
 - **Responsibility:** You are responsible for the data you collect. Ensure you 
   respect the privacy and consent of the individuals in your address book.
@@ -125,6 +161,5 @@ external model.
   personal data management and the storage of sensitive information.
 
 ## Questions & changes
-BNPB is a personal tool. 
-Please report any security concerns or policy gaps through the official 
-support channels.
+BNPB is a personal tool. Please report any security concerns or policy gaps at
+https://github.com/Shir0o/bnpb/issues.

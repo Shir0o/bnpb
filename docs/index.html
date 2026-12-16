@@ -38,6 +38,7 @@
         <ul>
             <li>All contact details, interaction history, prayer requests, and notification preferences are written to an encrypted SQLCipher database.</li>
             <li>The encryption key is generated locally and saved in the device key store via Flutter Secure Storage (e.g., Keychain on iOS/macOS, Keystore on Android). This key never leaves your device.</li>
+            <li>If platform secure storage is unavailable, the database key is saved in a private fallback file named <code>.db_key</code> in the app's support directory; BNPB uses it only when secure storage fails, and “Securely purge all data” overwrites it. We are evaluating removing this plaintext fallback in a future release after migration to the OS key store.</li>
             <li>On-device analytics (such as time investment charts and interaction gaps) are calculated locally from your encrypted data. No usage metrics are transmitted to any external service.</li>
         </ul>
 
@@ -50,6 +51,9 @@
             <li><strong>Converting files:</strong> Converting sync files writes each new copy as a new file and permanently deletes the old one (not to Drive's Trash) only after checking the copy. A cloud-synced local folder (iCloud, Dropbox, OneDrive) may keep earlier versions of deleted files under its own retention rules. Files written by BNPB 1.25 with the earlier sync passphrase (AES-256-CBC with HMAC-SHA256, PBKDF2) can still be read and are converted too.</li>
             <li><strong>Google Drive Sync:</strong> Uses a regular visible Drive folder named <code>BNPB-Sync</code> (not the App Data Folder), with only the Drive file and read-only scopes needed for that folder. While the app is open in the foreground, BNPB checks that folder and uploads your changes about every 10 seconds so your devices stay in step. It never syncs in the background and sends nothing anywhere except your own Google Drive.</li>
             <li><strong>Google Identity:</strong> When signing in for Google Drive sync, BNPB only uses your identity to facilitate the connection to your storage. We do not store your profile information or track your Google account activity.</li>
+            <li><strong>Sync files are not pruned automatically.</strong> BNPB writes new delta files as changes happen and keeps them in the sync folder until you delete them; converting files deletes the old file only after checking a verified copy.</li>
+            <li><strong>Deleted records are kept as soft-delete tombstones</strong> in the local database and future sync files so other devices delete them too. Tombstones are not pruned automatically; “Securely purge all data” removes them on that device. A deleted contact's visible history and reminders disappear from the app immediately.</li>
+            <li><strong>Automatic CSV import (optional):</strong> When Google Drive time tracking sync is enabled, BNPB uses <code>drive.readonly</code> to read the newest <code>tempo_records_automatic*.csv</code> or <code>stt_records_automatic*.csv</code> file in your configured time tracking folder (default <code>Time Track</code>). It parses only rows tagged <code>Contact</code> and stages them for review; the CSV stays in your Google Drive and is not uploaded elsewhere. Staged candidates, raw comments, and decisions sync like other data if sync is enabled.</li>
         </ul>
 
         <h2>Permissions & Notifications</h2>
@@ -71,6 +75,13 @@
             <li>Deleting a contact removes all associated history and reminders from the local database immediately.</li>
         </ul>
 
+        <h2>Your privacy rights &amp; contact</h2>
+        <ul>
+            <li>BNPB is a personal, local-first tool. We do not operate a server that holds your data, and we do not sell personal information or share it for cross-context behavioral advertising.</li>
+            <li>You can access, correct, export, or delete your data directly in the app. Deleting a contact hides it and its history immediately; “Securely purge all data” removes the local database, backups, keys, and local sync files. Because the data is on your devices and in your own Google Drive, the developer cannot access or delete it for you.</li>
+            <li>If you are a California resident, you have the right to know what personal information is collected, to correct or delete it, to opt out of its sale or sharing (we do neither), and not to be discriminated against for exercising these rights. Use the in-app controls above to make a request, or raise privacy questions at <a href="https://github.com/Shir0o/bnpb/issues">https://github.com/Shir0o/bnpb/issues</a>. We will respond to requests about this policy within 45 days.</li>
+        </ul>
+
         <h2>Personal usage guidelines</h2>
         <ul>
             <li><strong>Responsibility:</strong> You are responsible for the data you collect. Ensure you respect the privacy and consent of the individuals in your address book.</li>
@@ -79,7 +90,7 @@
         </ul>
 
         <h2>Questions & changes</h2>
-        <p>BNPB is a personal tool. Please report any security concerns or policy gaps through the official support channels.</p>
+        <p>BNPB is a personal tool. Please report any security concerns or policy gaps at <a href="https://github.com/Shir0o/bnpb/issues">https://github.com/Shir0o/bnpb/issues</a>.</p>
     </div>
 </body>
 </html>
