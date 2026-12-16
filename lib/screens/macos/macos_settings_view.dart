@@ -27,6 +27,8 @@ import '../../services/import_service.dart';
 import '../../services/reminder_coordinator.dart';
 import '../../services/reminder_service.dart';
 import '../../services/security_service.dart';
+import '../../services/sync_coordinator.dart';
+import '../../services/sync_encryption.dart';
 import '../../services/sync_service.dart';
 import '../../services/mcp/local_mcp_coordinator.dart';
 import '../../widgets/macos_mcp_settings_pane.dart';
@@ -34,6 +36,7 @@ import '../../widgets/crisp_switch.dart';
 import '../../widgets/crisp_toast.dart';
 import '../../widgets/export_options_sheet.dart';
 import '../../widgets/macos_modal.dart';
+import '../../widgets/sync_encryption_flows.dart';
 import '../import_duplicate_review_page.dart';
 
 enum _SettingsTab { appearance, reminders, sync, security, mcp, privacy, data }
@@ -105,7 +108,8 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
   // Sync & backup
   String? _syncPath;
   SyncType _syncType = SyncType.local;
-  bool _hasSyncPassphrase = false;
+  SyncEncryptionState? _syncEncryption;
+  Map<SyncSkipReason, int> _syncSkipped = const {};
   SyncConfigurationStatus? _configurationStatus;
   GoogleSignInAccount? _googleUser;
   bool _isSyncing = false;
@@ -153,7 +157,7 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
 
     final syncPath = await _syncService.getSyncDirectory();
     final syncType = await _syncService.getSyncType();
-    final hasSyncPassphrase = await _syncService.hasSyncPassphrase();
+    final syncSkipped = await _syncService.getSkippedFileCounts();
     final configurationStatus = await _syncService.getConfigurationStatus();
     final googleUser = await _googleDriveService.currentUser;
 
@@ -193,7 +197,8 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
     setState(() {
       _syncPath = syncPath;
       _syncType = syncType;
-      _hasSyncPassphrase = hasSyncPassphrase;
+      _syncEncryption = _syncService.encryptionState.value;
+      _syncSkipped = syncSkipped;
       _configurationStatus = configurationStatus;
       _googleUser = googleUser;
       _globalDefaults = globalDefaults;
@@ -1248,67 +1253,9 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
 
   // ---------- Sync & backup ----------
 
-  Future<void> _editSyncPassphrase() async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(
-          _hasSyncPassphrase ? 'Change sync passphrase' : 'Set sync passphrase',
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Use the same passphrase on every device. New sync files are '
-              'encrypted with it; files already in the sync folder keep the '
-              'passphrase they were written with.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              obscureText: true,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Passphrase (8+ characters)',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          if (_hasSyncPassphrase)
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(''),
-              child: const Text('Clear'),
-            ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (result == null || !mounted) return;
-    if (result.isNotEmpty && result.length < 8) {
-      CrispToast.show(context, 'Passphrase must be at least 8 characters');
-      return;
-    }
-    await _syncService.setSyncPassphrase(result.isEmpty ? null : result);
-    if (!mounted) return;
-    setState(() => _hasSyncPassphrase = result.isNotEmpty);
-    CrispToast.show(
-      context,
-      result.isEmpty
-          ? 'Sync passphrase cleared'
-          : 'Sync passphrase saved',
-    );
+  Future<void> _openSyncEncryption() async {
+    await showSyncEncryptionFlow(context);
+    await _loadAll();
   }
 
   Future<void> _performManualSync() async {
@@ -1450,14 +1397,12 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
             _row(
               colorScheme,
               icon: Icons.lock_outline,
-              title: 'Sync passphrase',
-              subtitle: _hasSyncPassphrase
-                  ? 'Set — new sync files are encrypted'
-                  : 'Not set — sync files are plaintext',
+              title: 'Sync encryption',
+              subtitle: syncEncryptionSummary(_syncEncryption, _syncSkipped),
               trailing: _pillButton(
                 colorScheme,
-                _hasSyncPassphrase ? 'Change' : 'Set',
-                onTap: _editSyncPassphrase,
+                'Manage',
+                onTap: _openSyncEncryption,
               ),
             ),
           ],

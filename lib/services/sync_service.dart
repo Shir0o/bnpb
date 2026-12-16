@@ -19,6 +19,7 @@ import 'security_service.dart';
 import 'reminder_coordinator.dart';
 import 'sync_encryption.dart';
 import 'sync_folder.dart';
+import 'sync_migrator.dart';
 
 enum SyncType { local, googleDrive }
 
@@ -324,24 +325,170 @@ class SyncService {
     }
   }
 
-  Future<String?> getSyncPassphrase() async {
+  /// The configured sync folder, or null if sync isn't set up yet.
+  Future<SyncFolder?> currentSyncFolder() async {
+    if (await getSyncType() == SyncType.local) {
+      final path = await getSyncDirectory();
+      if (path == null || path.trim().isEmpty) return null;
+      final directory = Directory(path);
+      if (!await directory.exists()) return null;
+      return LocalSyncFolder(directory);
+    }
+    if (await _googleDrive.currentUser == null) return null;
+    return DriveSyncFolder(_googleDrive);
+  }
+
+  Future<SyncFolder> _requireSyncFolder() async {
+    final folder = await currentSyncFolder();
+    if (folder == null) {
+      throw const SyncConfigurationException(
+        'Set up a sync folder or sign in to Google Drive first.',
+      );
+    }
+    return folder;
+  }
+
+  /// Runs [action] while no sync is running, and keeps live sync from
+  /// starting until it finishes.
+  Future<T> _runExclusive<T>(Future<T> Function() action) async {
+    while (_isSyncing) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    _isSyncing = true;
     try {
-      return await SecurityService().getSyncPassphrase();
-    } catch (_) {
-      return null;
+      return await action();
+    } finally {
+      _isSyncing = false;
     }
   }
 
-  Future<bool> hasSyncPassphrase() async {
-    try {
-      return await SecurityService().hasSyncPassphrase();
-    } catch (_) {
-      return false;
-    }
-  }
+  /// Checks the sync folder's key file against this device's key. Returns
+  /// null when sync isn't set up.
+  Future<SyncEncryptionState?> refreshEncryptionState() => _runExclusive(
+        () async {
+          final folder = await currentSyncFolder();
+          if (folder == null) return null;
+          return (await _prepareEncryption(folder)).$1;
+        },
+      );
 
-  Future<void> setSyncPassphrase(String? passphrase) =>
-      SecurityService().setSyncPassphrase(passphrase);
+  /// Turns sync encryption on with [passphrase]. Returns the recovery code
+  /// to show once, if one was created.
+  Future<SyncEnableResult> enableEncryption(
+    String passphrase, {
+    bool createRecoveryCode = true,
+  }) =>
+      _runExclusive(() async {
+        final folder = await _requireSyncFolder();
+        final result = await _encryption.enable(
+          folder,
+          passphrase,
+          createRecoveryCode: createRecoveryCode,
+        );
+        await _prepareEncryption(folder);
+        return result;
+      });
+
+  /// Unlocks the folder's sync key on this device.
+  Future<void> unlockEncryption({String? passphrase, String? recoveryCode}) =>
+      _runExclusive(() async {
+        final folder = await _requireSyncFolder();
+        await _encryption.unlock(
+          folder,
+          passphrase: passphrase,
+          recoveryCode: recoveryCode,
+        );
+        await _prepareEncryption(folder);
+      });
+
+  /// Sets a new passphrase for the sync key (or restores a missing key
+  /// file). Returns a new recovery code if one was created.
+  Future<String?> changeSyncPassphrase(String passphrase) =>
+      _runExclusive(() async {
+        final folder = await _requireSyncFolder();
+        final code = await _encryption.setPassphrase(folder, passphrase);
+        await _prepareEncryption(folder);
+        return code;
+      });
+
+  /// "Encrypt existing sync files": converts plaintext and v1 deltas in the
+  /// sync folder to v2. [earlierPassphrases] (and a stored v1 passphrase)
+  /// are tried on v1 files. The stored v1 passphrase is deleted once no v1
+  /// file is left that needs it.
+  Future<SyncMigrationReport> encryptExistingFiles({
+    List<String> earlierPassphrases = const [],
+    SyncMigrationProgress? onProgress,
+  }) =>
+      _runExclusive(() async {
+        final folder = await _requireSyncFolder();
+        final key = (await _prepareEncryption(folder)).$1.key;
+        if (key == null) {
+          throw const SyncConfigurationException(
+            'Unlock sync encryption on this device first.',
+          );
+        }
+        String? stored;
+        try {
+          stored = await SecurityService().getSyncPassphrase();
+        } catch (_) {}
+        final report = await SyncMigrator(
+          folder,
+          key: key,
+          v1Passphrases: [...earlierPassphrases, if (stored != null) stored],
+        ).encryptExisting(onProgress: onProgress);
+        if (report.needsPassphrase == 0 && stored != null) {
+          await SecurityService().setSyncPassphrase(null);
+        }
+        // Held files now have encrypted copies to import.
+        await _coordinator.clearSkippedFiles();
+        return report;
+      });
+
+  /// "Turn off encryption": converts every v2 delta back to plaintext and,
+  /// if all of them converted, deletes the key file and this device's key.
+  /// Other devices that still have the key ask before they stop encrypting.
+  Future<SyncMigrationReport> turnOffEncryption({
+    SyncMigrationProgress? onProgress,
+  }) =>
+      _runExclusive(() async {
+        final folder = await _requireSyncFolder();
+        final key = (await _prepareEncryption(folder)).$1.key;
+        if (key == null) {
+          throw const SyncConfigurationException(
+            'Unlock sync encryption on this device first.',
+          );
+        }
+        final report = await SyncMigrator(folder, key: key)
+            .decryptExisting(onProgress: onProgress);
+        if (report.complete) {
+          await _encryption.deleteKeyFiles(folder);
+          await _encryption.forgetKey();
+        }
+        await _coordinator.clearSkippedFiles();
+        await _prepareEncryption(folder);
+        return report;
+      });
+
+  /// Stops encrypting on this device only, after encryption was turned off
+  /// elsewhere and the key file is gone. Files this device encrypted in the
+  /// meantime are first converted back, so other devices can read them; the
+  /// key is kept if any could not be converted.
+  Future<SyncMigrationReport?> forgetEncryptionOnThisDevice({
+    SyncMigrationProgress? onProgress,
+  }) =>
+      _runExclusive(() async {
+        final folder = await _requireSyncFolder();
+        final key = (await _prepareEncryption(folder)).$1.key;
+        SyncMigrationReport? report;
+        if (key != null) {
+          report = await SyncMigrator(folder, key: key)
+              .decryptExisting(onProgress: onProgress);
+        }
+        if (report == null || report.complete) await _encryption.forgetKey();
+        await _coordinator.clearSkippedFiles();
+        await _prepareEncryption(folder);
+        return report;
+      });
 
   /// Delta files the last imports left unprocessed, by reason.
   Future<Map<SyncSkipReason, int>> getSkippedFileCounts() async {

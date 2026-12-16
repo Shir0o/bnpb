@@ -23,11 +23,14 @@ import '../services/google_drive_service.dart';
 import '../services/reminder_coordinator.dart';
 import '../services/reminder_service.dart';
 import '../services/security_service.dart';
+import '../services/sync_coordinator.dart';
+import '../services/sync_encryption.dart';
 import '../services/sync_service.dart';
 import '../services/time_tracker_sync_service.dart';
 import '../widgets/time_tracker_staging_sheet.dart';
 import '../widgets/export_options_sheet.dart';
 import '../widgets/skeleton_loader.dart';
+import '../widgets/sync_encryption_flows.dart';
 import 'notification_settings_page.dart';
 import 'privacy_policy_page.dart';
 import 'recurring_routines_page.dart';
@@ -66,7 +69,8 @@ class _SettingsPageState extends State<SettingsPage>
   String? _syncPath;
   DateTime? _lastBackupTime;
   SyncType _syncType = SyncType.local;
-  bool _hasSyncPassphrase = false;
+  SyncEncryptionState? _syncEncryption;
+  Map<SyncSkipReason, int> _syncSkipped = const {};
   GoogleSignInAccount? _googleUser;
   String _sttFolderName = TimeTrackerSyncService.defaultDriveFolderName;
   String _sttMarkers = TimeTrackerSyncService.defaultNameMarkers.join(', ');
@@ -124,7 +128,8 @@ class _SettingsPageState extends State<SettingsPage>
     _syncPath = await SyncService().getSyncDirectory();
     _lastBackupTime = await SyncService().getLastBackupTime();
     _syncType = await SyncService().getSyncType();
-    _hasSyncPassphrase = await SyncService().hasSyncPassphrase();
+    _syncEncryption = SyncService().encryptionState.value;
+    _syncSkipped = await SyncService().getSkippedFileCounts();
     _sttFolderName = await _timeTrackerService.getDriveFolderName();
     _sttMarkers = (await _timeTrackerService.getNameMarkers()).join(', ');
     _dismissedRecordCount = await _loadDismissedRecordCount();
@@ -558,14 +563,10 @@ class _SettingsPageState extends State<SettingsPage>
         const Divider(height: 1, indent: 16, endIndent: 16),
         ListTile(
           leading: const Icon(Icons.lock_outline),
-          title: const Text('Sync passphrase'),
-          subtitle: Text(
-            _hasSyncPassphrase
-                ? 'Set — new sync files are encrypted'
-                : 'Not set — sync files are plaintext',
-          ),
-          trailing: const Icon(Icons.edit_outlined, size: 20),
-          onTap: _editSyncPassphrase,
+          title: const Text('Sync encryption'),
+          subtitle: Text(syncEncryptionSummary(_syncEncryption, _syncSkipped)),
+          trailing: const Icon(Icons.chevron_right, size: 20),
+          onTap: _openSyncEncryption,
         ),
         const Divider(height: 1, indent: 16, endIndent: 16),
         ListTile(
@@ -1070,14 +1071,15 @@ class _SettingsPageState extends State<SettingsPage>
     final syncPath = await SyncService().getSyncDirectory();
     final lastBackupTime = await SyncService().getLastBackupTime();
     final syncType = await SyncService().getSyncType();
-    final hasSyncPassphrase = await SyncService().hasSyncPassphrase();
+    final syncSkipped = await SyncService().getSkippedFileCounts();
     final googleUser = await GoogleDriveService().currentUser;
     if (mounted) {
       setState(() {
         _syncPath = syncPath;
         _lastBackupTime = lastBackupTime;
         _syncType = syncType;
-        _hasSyncPassphrase = hasSyncPassphrase;
+        _syncEncryption = SyncService().encryptionState.value;
+        _syncSkipped = syncSkipped;
         _googleUser = googleUser;
       });
     }
@@ -1090,67 +1092,9 @@ class _SettingsPageState extends State<SettingsPage>
     await _performSync();
   }
 
-  Future<void> _editSyncPassphrase() async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(
-          _hasSyncPassphrase ? 'Change sync passphrase' : 'Set sync passphrase',
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Use the same passphrase on every device. New sync files are '
-              'encrypted with it; files already in the sync folder keep the '
-              'passphrase they were written with.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              obscureText: true,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Passphrase (8+ characters)',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          if (_hasSyncPassphrase)
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(''),
-              child: const Text('Clear'),
-            ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (result == null || !mounted) return;
-    if (result.isNotEmpty && result.length < 8) {
-      CrispToast.show(context, 'Passphrase must be at least 8 characters');
-      return;
-    }
-    await SyncService().setSyncPassphrase(result.isEmpty ? null : result);
-    if (!mounted) return;
-    setState(() => _hasSyncPassphrase = result.isNotEmpty);
-    CrispToast.show(
-      context,
-      result.isEmpty
-          ? 'Sync passphrase cleared'
-          : 'Sync passphrase saved',
-    );
+  Future<void> _openSyncEncryption() async {
+    await showSyncEncryptionFlow(context);
+    await _loadSyncState();
   }
 
   Future<void> _performSync() async {
