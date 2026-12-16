@@ -26,6 +26,7 @@ PrayerRequest _request({
 class _Calls {
   int prayed = 0;
   final statuses = <(PrayerRequestStatus, String?)>[];
+  final notes = <String?>[];
 }
 
 Future<_Calls> _pump(
@@ -48,6 +49,7 @@ Future<_Calls> _pump(
             onTogglePrayed: () => calls.prayed++,
             onSetStatus: (status, comment) async =>
                 calls.statuses.add((status, comment)),
+            onEditNote: (note) async => calls.notes.add(note),
           ),
         ),
       ),
@@ -165,6 +167,17 @@ void main() {
     expect(find.text('Moved to the final round'), findsOneWidget);
     expect(find.text('Pray'), findsNothing);
 
+    await tester.tap(find.byTooltip('Edit note'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit answer note'), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextField),
+      'Moved to the final round and accepted the offer',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(calls.notes, ['Moved to the final round and accepted the offer']);
+
     await tester.tap(find.text('Reopen'));
     expect(calls.statuses, [(PrayerRequestStatus.pending, null)]);
   });
@@ -179,6 +192,6 @@ void main() {
     );
 
     expect(find.text('Archived Oct 20'), findsOneWidget);
-    expect(find.text('No comment'), findsOneWidget);
+    expect(find.text('Add a note'), findsOneWidget);
   });
 }

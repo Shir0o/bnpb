@@ -199,6 +199,27 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
     }
   }
 
+  Future<void> _updateReflectionNote(
+    PrayerRequest request,
+    String? note,
+  ) async {
+    final id = request.id;
+    if (id == null) return;
+    try {
+      await _dbHelper.prayerRequestDao.updateReflectionNotes(id, note);
+      if (!mounted) return;
+      CrispToast.show(context, 'Note saved.');
+      await _loadRequests();
+    } catch (error) {
+      if (!mounted) return;
+      debugPrint('Failed to update prayer note for $id: $error');
+      CrispToast.show(
+        context,
+        'Could not save the note. Please try again.',
+      );
+    }
+  }
+
   Future<void> _setStatus(
     PrayerRequest request,
     PrayerRequestStatus status,
@@ -467,6 +488,7 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
           onTogglePrayed: () => _togglePrayed(request),
           onSetStatus: (status, comment) =>
               _setStatus(request, status, comment),
+          onEditNote: (note) => _updateReflectionNote(request, note),
         );
       },
     );
