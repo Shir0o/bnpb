@@ -2,6 +2,18 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.26.0](https://github.com/Shir0o/bnpb/compare/v1.25.0...v1.26.0) (2026-12-16)
+
+
+### Features
+
+* **prayer-diary:** edit the note on an answered prayer ([#422](https://github.com/Shir0o/bnpb/issues/422)) ([61ef4ef](https://github.com/Shir0o/bnpb/commit/61ef4efab16262d490bff4b0b1bf5f0d3d3c8b65))
+
+
+### Bug Fixes
+
+* **timetracking:** leave shared first names unmatched ([#423](https://github.com/Shir0o/bnpb/issues/423)) ([92c1c13](https://github.com/Shir0o/bnpb/commit/92c1c13119291d9096c183c8b4635c08977522eb))
+
 ## [1.25.0](https://github.com/Shir0o/bnpb/compare/v1.24.2...v1.25.0) (2026-12-15)
 
 
