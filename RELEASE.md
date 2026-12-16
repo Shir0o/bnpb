@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.25.0](https://github.com/Shir0o/bnpb/compare/v1.24.2...v1.25.0) (2026-12-15)
+
+
+### Features
+
+* **sync:** encrypt delta files with a shared sync passphrase ([#416](https://github.com/Shir0o/bnpb/issues/416)) ([5de7b8f](https://github.com/Shir0o/bnpb/commit/5de7b8f3e85f143c29150854e8870bfd9616d8c0))
+
 ## [1.24.2](https://github.com/Shir0o/bnpb/compare/v1.24.1...v1.24.2) (2026-12-15)
 
 
