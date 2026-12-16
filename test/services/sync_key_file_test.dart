@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -156,7 +157,9 @@ void main() {
     for (final params in const [
       SyncKdfParams(memoryKiB: 1024, iterations: 3),
       SyncKdfParams(memoryKiB: 4 * 1024 * 1024, iterations: 3),
+      SyncKdfParams(memoryKiB: 256 * 1024, iterations: 3),
       SyncKdfParams(memoryKiB: 65536, iterations: 1),
+      SyncKdfParams(memoryKiB: 65536, iterations: 7),
       SyncKdfParams(memoryKiB: 65536, iterations: 1000),
       SyncKdfParams(memoryKiB: 65536, iterations: 3, parallelism: 64),
     ]) {
@@ -186,6 +189,153 @@ void main() {
       expect(countingKdfCalls, 0, reason: '$params');
       expect(runner.calls, 0, reason: '$params');
     }
+  });
+
+  test('the KDF bounds are 19-128 MiB and 2-6 passes; our costs fit', () {
+    expect(SyncKdfParams.maxMemoryKiB, 128 * 1024);
+    expect(SyncKdfParams.maxIterations, 6);
+    expect(SyncKdfParams.passphrase.inBounds, isTrue);
+    expect(SyncKdfParams.recoveryCode.inBounds, isTrue);
+  });
+
+  test('a key file with more than two slots of a type is rejected', () {
+    final key = testSyncKey();
+    SyncKeySlot slot() => SyncKeyFile.wrap(
+          key,
+          SyncKeySlotType.passphrase,
+          syncPassphraseSecret(passphrase),
+          minKdfParams,
+          kdf: fakeKdf,
+        );
+    final two = SyncKeyFile(
+      keyId: key.keyId,
+      createdAt: DateTime.utc(2026),
+      slots: [slot(), slot()],
+    );
+    expect(SyncKeyFile.parse(two.encode()).slots, hasLength(2));
+    final three = SyncKeyFile(
+      keyId: key.keyId,
+      createdAt: DateTime.utc(2026),
+      slots: [slot(), slot(), slot()],
+    );
+    expect(
+      () => SyncKeyFile.parse(three.encode()),
+      throwsA(isA<SyncKeyFileException>()),
+    );
+  });
+
+  test('an unlock tries at most two key files of the folder key', () async {
+    final key = testSyncKey();
+    for (var i = 0; i < 5; i++) {
+      folder.add(
+        SyncKeyFile.fileName,
+        SyncKeyFile(
+          keyId: key.keyId,
+          createdAt: DateTime.utc(2026),
+          slots: [
+            SyncKeyFile.wrap(
+              key,
+              SyncKeySlotType.passphrase,
+              syncPassphraseSecret('some other passphrase $i'),
+              minKdfParams,
+              kdf: fakeKdf,
+            ),
+          ],
+        ).encode(),
+      );
+    }
+    await expectLater(
+      newService(kdf: countingKdf).unlock(folder, passphrase: passphrase),
+      throwsA(isA<SyncKeyUnlockException>()),
+    );
+    expect(countingKdfCalls, SyncKeyFile.maxFilesTried);
+  });
+
+  test(
+      'unlocking the folder key in a key mismatch keeps the old key '
+      'read-only and re-exports what was written under it', () async {
+    // The folder's key file holds K2.
+    final folderKey = (await service.enable(folder, passphrase)).key;
+    // This device still has K1, used since March.
+    final oldKey = testSyncKey(5);
+    FlutterSecureStorage.setMockInitialValues({
+      'sync_key_v2': oldKey.toStorage(),
+      'sync_passphrase': 'an older v1 passphrase',
+    });
+    SharedPreferences.setMockInitialValues({
+      SyncEncryptionService.keySincePref: '2026-03-01T00:00:00.000Z',
+      'sync_last_export_time': '2026-06-01T00:00:00.000Z',
+      'sync_export_catch_up_v1': true,
+    });
+    final device = newService();
+    expect(
+      (await device.resolve(folder)).status,
+      SyncEncryptionStatus.keyMismatch,
+    );
+
+    final unlocked = await device.unlock(folder, passphrase: passphrase);
+
+    expect(unlocked.keyIdHex, folderKey.keyIdHex);
+    expect(
+      (await device.retiredKeys()).map((k) => k.keyIdHex),
+      [oldKey.keyIdHex],
+      reason: 'the old key is never dropped',
+    );
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getString('sync_last_export_time'),
+      '2026-03-01T00:00:00.000Z',
+      reason: 'changes exported under the old key are exported again',
+    );
+    expect(
+      await stored('sync_passphrase'),
+      'an older v1 passphrase',
+      reason: 'unlocking never deletes the v1 passphrase',
+    );
+    final state = await device.resolve(folder);
+    expect(state.status, SyncEncryptionStatus.on);
+    expect(state.retiredKeys.single.keyIdHex, oldKey.keyIdHex);
+    expect(state.marker, contains(oldKey.keyIdHex));
+  });
+
+  test('turning encryption on warns about files under an unknown key',
+      () async {
+    folder.add(
+      'phone_1_data.enc',
+      SyncFileV2.encrypt(
+        utf8.encode('{"version":2}'),
+        key: testSyncKey(3),
+        stem: 'phone_1',
+      ),
+    );
+    await expectLater(
+      service.enable(folder, passphrase),
+      throwsA(
+        isA<SyncUnknownEncryptedFilesException>()
+            .having((e) => e.count, 'count', 1),
+      ),
+    );
+    expect(folder.names, isNot(contains(SyncKeyFile.fileName)));
+
+    final result = await service.enable(
+      folder,
+      passphrase,
+      allowUnknownEncryptedFiles: true,
+    );
+    expect(result.key.keyIdHex, isNot(testSyncKey(3).keyIdHex));
+  });
+
+  test('turning encryption on waits for a late key file from another device',
+      () async {
+    final slow = _LateKeyFolder(otherPassphrase: passphrase)
+      ..settleDelay = const Duration(milliseconds: 100);
+    final result = await service.enable(slow, passphrase);
+    expect(
+      result.key.keyIdHex,
+      slow.otherKey.keyIdHex,
+      reason: 'the earlier key file arrived during the wait and wins',
+    );
+    expect(result.recoveryCode, isNull);
   });
 
   test('a passphrase change keeps the DEK, so old files stay readable',
@@ -349,8 +499,9 @@ void main() {
       expect(state.legacyPassphrase, 'an older passphrase');
     });
 
-    test('the v1 passphrase unlocks a matching key file, then is deleted',
-        () async {
+    test(
+        'the v1 passphrase unlocks a matching key file and is kept for the '
+        'v1 files still to convert', () async {
       final created = await service.enable(folder, passphrase);
       FlutterSecureStorage.setMockInitialValues({
         'sync_passphrase': passphrase,
@@ -359,7 +510,7 @@ void main() {
       final state = await newService().resolve(folder);
       expect(state.status, SyncEncryptionStatus.on);
       expect(state.key!.dek, created.key.dek);
-      expect(await stored('sync_passphrase'), isNull);
+      expect(await stored('sync_passphrase'), passphrase);
     });
 
     test(
@@ -411,9 +562,57 @@ void main() {
       expect((await service.resolve(folder)).status, SyncEncryptionStatus.off);
     });
 
-    test('a damaged key file is ignored', () async {
+    test('a damaged key file pauses sync instead of turning it off', () async {
       folder.add(SyncKeyFile.fileName, utf8.encode('{"format":"nope"}'));
-      expect((await service.resolve(folder)).status, SyncEncryptionStatus.off);
+      final state = await service.resolve(folder);
+      expect(state.status, SyncEncryptionStatus.keyFileDamaged);
+      expect(state.paused, isTrue);
+    });
+
+    test('a damaged copy next to a valid key file is ignored', () async {
+      await service.enable(folder, passphrase);
+      folder.add('bnpb-sync-key (1).json', utf8.encode('{"trunc'));
+      expect((await service.resolve(folder)).status, SyncEncryptionStatus.on);
+    });
+
+    test('a key file from a newer BNPB pauses sync', () async {
+      final created = await service.enable(folder, passphrase);
+      final json = jsonDecode(utf8.decode(folder.bytesOf(SyncKeyFile.fileName)))
+          as Map<String, dynamic>;
+      folder.files.clear();
+      folder.add(
+        SyncKeyFile.fileName,
+        utf8.encode(jsonEncode({...json, 'version': 2})),
+      );
+      final state = await service.resolve(folder);
+      expect(state.status, SyncEncryptionStatus.needsNewerApp);
+      expect(state.paused, isTrue);
+      expect(state.key!.keyIdHex, created.key.keyIdHex);
+
+      FlutterSecureStorage.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({});
+      expect(
+        (await newService().resolve(folder)).status,
+        SyncEncryptionStatus.needsNewerApp,
+        reason: 'never treated as unencrypted, even on a new device',
+      );
+    });
+
+    test(
+        'a device without the key remembers the folder key, so a vanished '
+        'key file pauses sync rather than going unencrypted', () async {
+      await service.enable(folder, passphrase);
+      FlutterSecureStorage.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({});
+      final device = newService();
+      expect(
+        (await device.resolve(folder)).status,
+        SyncEncryptionStatus.locked,
+      );
+      folder.files.clear();
+      final state = await device.resolve(folder);
+      expect(state.status, SyncEncryptionStatus.keyFileMissing);
+      expect(state.paused, isTrue);
     });
   });
 
@@ -463,4 +662,40 @@ class _RacingFolder extends FakeSyncFolder {
 
   @override
   Future<void> delete(SyncFolderEntry entry) => inner.delete(entry);
+}
+
+/// A folder where another device's key file, created a moment before this
+/// device's, only shows up a little after this device writes its own.
+class _LateKeyFolder extends FakeSyncFolder {
+  _LateKeyFolder({required this.otherPassphrase});
+
+  final String otherPassphrase;
+  final SyncKey otherKey = testSyncKey(8);
+
+  @override
+  Future<SyncFolderEntry> create(String name, List<int> bytes) async {
+    final created = await super.create(name, bytes);
+    if (name == SyncKeyFile.fileName) {
+      Timer(const Duration(milliseconds: 20), () {
+        add(
+          SyncKeyFile.fileName,
+          SyncKeyFile(
+            keyId: otherKey.keyId,
+            createdAt: DateTime.utc(2025),
+            slots: [
+              SyncKeyFile.wrap(
+                otherKey,
+                SyncKeySlotType.passphrase,
+                syncPassphraseSecret(otherPassphrase),
+                minKdfParams,
+                kdf: fakeKdf,
+              ),
+            ],
+          ).encode(),
+          createdTime: DateTime.utc(2025),
+        );
+      });
+    }
+    return created;
+  }
 }

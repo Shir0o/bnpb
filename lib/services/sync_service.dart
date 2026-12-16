@@ -50,14 +50,18 @@ class SyncConfigurationStatus {
 class SyncService {
   static final SyncService _instance = SyncService._internal();
   factory SyncService() => _instance;
-  SyncService._internal();
+  SyncService._internal() {
+    SecurityService.addPurgeListener(_forgetEncryptionInMemory);
+  }
 
   static const String _prefKeySyncDir = 'sync_directory_path';
   static const String _prefKeySyncType = 'sync_type';
   static const String _prefKeyDriveCursorPrefix = 'google_drive_sync_cursor_';
-  // The encryption state of the last sync. When it changes (or on the first
-  // sync of a build with sync encryption), skipped files are retried and the
-  // Drive cursor is ignored once so every file is listed again.
+  // The encryption state of the last successful sync. When it changes (or
+  // on the first sync of a build with sync encryption), skipped files are
+  // retried and the Drive cursor is ignored so every file is listed again.
+  // Saved only once a sync under the new state completes, so a failed sync
+  // retries the full listing.
   static const String _prefKeyEncryptionMarker = 'sync_encryption_marker';
 
   /// Drive's listing can lag and device clocks drift, so incremental listings
@@ -348,9 +352,18 @@ class SyncService {
     return counts;
   }
 
+  /// Drops the sync key and encryption state held in memory (after a purge).
+  void _forgetEncryptionInMemory() {
+    _coordinator.syncKey = null;
+    _coordinator.syncPassphrase = null;
+    _coordinator.retiredKeys = const [];
+    _encryption.clearCaches();
+    encryptionState.value = null;
+  }
+
   /// Resolves the encryption state for [folder] and configures the
   /// coordinator for it. Returns the state and whether it changed since the
-  /// last sync.
+  /// last successful sync.
   Future<(SyncEncryptionState, bool)> _prepareEncryption(
     SyncFolder folder,
   ) async {
@@ -358,17 +371,21 @@ class SyncService {
     encryptionState.value = state;
     _coordinator.syncKey = state.key;
     _coordinator.syncPassphrase = state.legacyPassphrase;
+    _coordinator.retiredKeys = state.retiredKeys;
 
     final prefs = await SharedPreferences.getInstance();
     final changed = prefs.getString(_prefKeyEncryptionMarker) != state.marker;
-    if (changed) {
-      await _coordinator.clearSkippedFiles();
-      await prefs.setString(_prefKeyEncryptionMarker, state.marker);
-    }
+    if (changed) await _coordinator.clearSkippedFiles();
     if (state.paused) {
       debugPrint('Sync paused: encryption ${state.status.name}');
     }
     return (state, changed);
+  }
+
+  /// Records that a sync under [state] completed.
+  Future<void> _commitEncryptionMarker(SyncEncryptionState state) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefKeyEncryptionMarker, state.marker);
   }
 
   Future<bool> _performLocalSync() async {
@@ -385,6 +402,7 @@ class SyncService {
       // 2. Export local changes
       await _coordinator.exportChanges(syncDir);
 
+      await _commitEncryptionMarker(encryption);
       return importResult.importedCount > 0;
     } catch (e) {
       if (kDebugMode) {
@@ -403,12 +421,15 @@ class SyncService {
       return false;
     }
 
+    // Start from an empty temp folder: anything an earlier, interrupted sync
+    // left there must not be imported or uploaded now.
     final tempDir = await getTemporaryDirectory();
     final syncTempPath = p.join(tempDir.path, 'google_sync');
     final syncTempDir = Directory(syncTempPath);
-    if (!await syncTempDir.exists()) {
-      await syncTempDir.create(recursive: true);
+    if (await syncTempDir.exists()) {
+      await syncTempDir.delete(recursive: true);
     }
+    await syncTempDir.create(recursive: true);
 
     try {
       final (encryption, encryptionChanged) =
@@ -429,21 +450,39 @@ class SyncService {
         }
         await prefs.remove(legacyCursorKey);
       }
-      final remoteFiles = cursorIso == null || encryptionChanged
+      final fullListing = cursorIso == null || encryptionChanged;
+      final remoteFiles = fullListing
           ? await _googleDrive.listSyncFiles()
           : await _googleDrive.listSyncFilesCreatedSince(
               DateTime.parse(cursorIso).subtract(_driveCursorOverlap),
             );
+      if (fullListing) {
+        await _coordinator.pruneSkippedFiles(
+          remoteFiles.map((f) => f.name).whereType<String>().toSet(),
+        );
+      }
       final processedFiles = await _coordinator.getProcessedFiles();
-      final skippedFiles = await _coordinator.getSkippedFiles();
+      final skippedFiles = await _coordinator.getSkippedFileRecords();
       final deviceId = await _coordinator.getDeviceId();
+      final fingerprints = <String, String>{
+        for (final f in remoteFiles)
+          if (f.name != null)
+            f.name!: SyncCoordinator.fingerprint(
+              int.tryParse(f.size ?? ''),
+              f.modifiedTime,
+            ),
+      };
 
       final filesToDownload = remoteFiles.where((file) {
         if (file.name == null || file.id == null) return false;
         final name = file.name!;
         if (!SyncCoordinator.isDeltaFile(name)) return false;
         if (name.startsWith(deviceId)) return false;
-        if (skippedFiles.containsKey(name)) return false;
+        // Skipped and unchanged since: retried when the encryption state or
+        // the file changes.
+        if (skippedFiles[name]?.fingerprint == fingerprints[name]) {
+          return false;
+        }
         return !SyncCoordinator.isProcessed(processedFiles, name);
       }).toList()
         ..sort((a, b) {
@@ -463,14 +502,18 @@ class SyncService {
 
       // 2. Run standard SyncCoordinator logic on temp dir
       // This will import the downloaded files and mark them as processed.
-      final importResult = await _coordinator.importChanges(syncTempDir);
+      final importResult = await _coordinator.importChanges(
+        syncTempDir,
+        fingerprints: fingerprints,
+        completeListing: false,
+      );
 
       // Advance the cursor to the newest listed file, but not past a file
       // that failed to import, so it gets listed again next time. Files
       // skipped for an encryption reason don't hold it back: they are
       // retried when the encryption state changes.
       final processedAfterImport = await _coordinator.getProcessedFiles();
-      final skippedAfterImport = await _coordinator.getSkippedFiles();
+      final skippedAfterImport = await _coordinator.getSkippedFileRecords();
       final notImported = filesToDownload
           .where(
             (f) =>
@@ -486,27 +529,18 @@ class SyncService {
       }
 
       // Export new local changes
-      await _coordinator.exportChanges(syncTempDir);
+      final exportResult = await _coordinator.exportChanges(syncTempDir);
 
-      // 3. Upload new/updated files back to Google Drive
-      final localFiles = await syncTempDir
-          .list()
-          .where((f) => f is File)
-          .cast<File>()
-          .toList();
-      final remoteFileNames = remoteFiles.map((f) => f.name).toSet();
+      // 3. Upload this sync's export, and nothing else from the temp folder.
+      final exported = exportResult.exportedFileName;
+      if (exported != null) {
+        await _googleDrive.uploadFile(
+          File(p.join(syncTempDir.path, exported)),
+          exported,
+        );
+      }
 
-      final filesToUpload = localFiles.where((file) {
-        final name = p.basename(file.path);
-        // Upload if it's not in remote files (meaning it's a new export)
-        return !remoteFileNames.contains(name);
-      }).toList();
-
-      await _processInBatches<File>(filesToUpload, (file) async {
-        final name = p.basename(file.path);
-        await _googleDrive.uploadFile(file, name);
-      });
-
+      await _commitEncryptionMarker(encryption);
       return importResult.importedCount > 0;
       // 4. Cleanup temp dir (handled in finally)
     } catch (e) {
@@ -544,7 +578,10 @@ class SyncService {
       final syncDir = Directory(syncDirPath);
       final (encryption, _) =
           await _prepareEncryption(LocalSyncFolder(syncDir));
-      if (!encryption.paused) await _coordinator.importChanges(syncDir);
+      if (!encryption.paused) {
+        await _coordinator.importChanges(syncDir);
+        await _commitEncryptionMarker(encryption);
+      }
     } else {
       // For Google Drive, we need to download and merge.
       await _performGoogleSync();

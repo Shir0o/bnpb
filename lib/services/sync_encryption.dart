@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'security_service.dart';
+import 'sync_coordinator.dart';
 import 'sync_crypto.dart';
 import 'sync_folder.dart';
 import 'sync_key_file.dart';
@@ -26,10 +27,19 @@ enum SyncEncryptionStatus {
   /// The cached key doesn't match the folder's key file. Sync is stopped.
   keyMismatch,
 
-  /// This device has used a sync key but the folder has no key file. It keeps
-  /// encrypting (if it still has the key) and asks the user to restore the
-  /// key file or confirm turning encryption off.
+  /// This device has used or seen a sync key but the folder has no key file.
+  /// It keeps encrypting (if it has the key; otherwise sync is paused) and
+  /// asks the user to restore the key file or confirm turning encryption off.
+  /// Never falls back to unencrypted sync on its own.
   keyFileMissing,
+
+  /// The folder's only key files can't be read (damaged or cut short). Sync
+  /// is paused rather than treated as unencrypted.
+  keyFileDamaged,
+
+  /// The folder has a key file from a newer BNPB. Sync is paused until this
+  /// device is updated.
+  needsNewerApp,
 }
 
 class SyncEncryptionState {
@@ -47,22 +57,42 @@ class SyncEncryptionState {
 
   final bool folderHasRecoveryCode;
 
+  /// Earlier keys this device used: files under them can still be read.
+  final List<SyncKey> retiredKeys;
+
   const SyncEncryptionState(
     this.status, {
     this.key,
     this.legacyPassphrase,
     this.folderKeyId,
     this.folderHasRecoveryCode = false,
+    this.retiredKeys = const [],
   });
 
+  /// The file formats this build reads: delta format v2 and key file v1.
+  /// Part of [marker], so files skipped as "needs a newer app" are retried
+  /// after an update that reads more.
+  static const supportedFormats =
+      'd${SyncFileV2.version}k${SyncKeyFile.formatVersion}';
+
   /// Whether import and export must not run.
-  bool get paused =>
-      status == SyncEncryptionStatus.locked ||
-      status == SyncEncryptionStatus.keyMismatch ||
-      (status == SyncEncryptionStatus.keyFileMissing && key == null);
+  bool get paused => switch (status) {
+        SyncEncryptionStatus.locked ||
+        SyncEncryptionStatus.keyMismatch ||
+        SyncEncryptionStatus.keyFileDamaged ||
+        SyncEncryptionStatus.needsNewerApp =>
+          true,
+        SyncEncryptionStatus.keyFileMissing => key == null,
+        _ => false,
+      };
 
   /// Changes whenever files skipped under the old state may now be readable.
-  String get marker => '${status.name}:${key?.keyIdHex ?? folderKeyId ?? ''}';
+  String get marker => [
+        status.name,
+        key?.keyIdHex ?? folderKeyId ?? '',
+        retiredKeys.map((k) => k.keyIdHex).join(','),
+        supportedFormats,
+      ].join(':');
 }
 
 /// Thrown by [SyncEncryptionService.enable] when another device created a key
@@ -71,6 +101,16 @@ class SyncKeyConflictException extends SyncKeyFileException {
   const SyncKeyConflictException()
       : super('Another device turned on sync encryption at the same time. '
             'Enter the passphrase you used there.');
+}
+
+/// Thrown by [SyncEncryptionService.enable] when the folder already has
+/// encrypted delta files under a key this device doesn't have. A new key
+/// can't read them; the caller asks before going ahead.
+class SyncUnknownEncryptedFilesException extends SyncKeyFileException {
+  final int count;
+  const SyncUnknownEncryptedFilesException(this.count)
+      : super('The sync folder already has encrypted sync files under a key '
+            "this device doesn't have");
 }
 
 class SyncEnableResult {
@@ -86,9 +126,14 @@ class SyncEnableResult {
 /// DEK} cached in secure storage. Key derivation always runs through
 /// [runCrypto], off the UI isolate.
 class SyncEncryptionService {
-  /// keyId of the last sync key this device used. Not secret. Lets a device
-  /// notice the key file disappearing even if its cached key can't be read.
+  /// keyId of the last sync key this device used or saw in the folder. Not
+  /// secret. Lets a device notice the key file disappearing, so it never
+  /// falls back to unencrypted sync on its own.
   static const knownKeyIdPref = 'sync_encryption_key_id';
+
+  /// When this device started using its current key, so replacing the key
+  /// can re-export everything it exported under the old one.
+  static const keySincePref = 'sync_encryption_key_since';
 
   SyncEncryptionService({
     SyncCryptoRunner? runCrypto,
@@ -116,32 +161,44 @@ class SyncEncryptionService {
   /// folder's key; damaged or unsupported files are ignored.
   Future<List<(SyncFolderEntry, SyncKeyFile)>> readKeyFiles(
     SyncFolder folder,
-  ) async {
+  ) async =>
+      (await _scanKeyFiles(folder)).valid;
+
+  Future<
+      ({
+        List<(SyncFolderEntry, SyncKeyFile)> valid,
+        int damaged,
+        int newer,
+      })> _scanKeyFiles(SyncFolder folder) async {
     final entries = (await folder.list(nameContains: 'bnpb-sync-key'))
         .where((e) => SyncKeyFile.isKeyFileName(e.name))
         .toList();
-    final result = <(SyncFolderEntry, SyncKeyFile)>[];
+    final valid = <(SyncFolderEntry, SyncKeyFile)>[];
+    var damaged = 0, newer = 0;
     for (final entry in entries) {
       final cached = _keyFileCache[entry.id];
       if (cached != null && cached.$1 == entry.createdTime) {
-        result.add((entry, cached.$2));
+        valid.add((entry, cached.$2));
         continue;
       }
       try {
         final file = SyncKeyFile.parse(await folder.read(entry));
         _keyFileCache[entry.id] = (entry.createdTime, file);
-        result.add((entry, file));
+        valid.add((entry, file));
+      } on SyncKeyFileNewerVersionException {
+        newer++;
       } on SyncKeyFileException catch (e) {
-        debugPrint('Ignoring sync key file ${entry.name}: $e');
+        debugPrint('Sync key file ${entry.name} is unreadable: $e');
+        damaged++;
       }
     }
-    result.sort((a, b) {
+    valid.sort((a, b) {
       final at = a.$1.createdTime ?? a.$2.createdAt;
       final bt = b.$1.createdTime ?? b.$2.createdAt;
       final byTime = at.compareTo(bt);
       return byTime != 0 ? byTime : a.$1.id.compareTo(b.$1.id);
     });
-    return result;
+    return (valid: valid, damaged: damaged, newer: newer);
   }
 
   Future<SyncKey?> _cachedKey() async {
@@ -160,32 +217,122 @@ class SyncEncryptionService {
     }
   }
 
-  Future<void> _deleteLegacyPassphrase() async {
+  /// Deletes a stored format-v1 passphrase. Callers do this only once no
+  /// v1 file is left in the sync folder.
+  Future<void> deleteLegacyPassphrase() async {
     try {
       await _security.setSyncPassphrase(null);
     } catch (_) {}
   }
 
+  /// Earlier sync keys this device keeps for reading old files.
+  Future<List<SyncKey>> retiredKeys() async {
+    try {
+      return await _security.getSyncKeyring();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Drops retired keys once no file under them is left.
+  Future<void> dropRetiredKeys(Iterable<String> keyIdHexes) async {
+    final drop = keyIdHexes.toSet();
+    final keys = await retiredKeys();
+    final kept = keys.where((k) => !drop.contains(k.keyIdHex)).toList();
+    if (kept.length != keys.length) await _security.setSyncKeyring(kept);
+  }
+
+  /// Caches [key] as this device's sync key. A different key cached before
+  /// is never dropped: it moves to the read-only keyring, and the export
+  /// cursor goes back to when this device started using it, so what it
+  /// exported under the old key is exported again under the new one.
   Future<void> _storeKey(SyncKey key) async {
-    await _security.setSyncKey(key);
     final prefs = await SharedPreferences.getInstance();
+    final previous = await _cachedKey();
+    final replacing =
+        previous != null && !constantTimeEquals(previous.keyId, key.keyId);
+    if (replacing) {
+      final keyring = await retiredKeys();
+      if (!keyring.any((k) => constantTimeEquals(k.keyId, previous.keyId))) {
+        await _security.setSyncKeyring([...keyring, previous]);
+      }
+      final since = prefs.getString(keySincePref);
+      await SyncCoordinator.rewindExportCursor(
+        since == null ? null : DateTime.tryParse(since),
+      );
+    }
+    await _security.setSyncKey(key);
     await prefs.setString(knownKeyIdPref, key.keyIdHex);
+    if (replacing || previous == null || !prefs.containsKey(keySincePref)) {
+      await prefs.setString(
+        keySincePref,
+        DateTime.now().toUtc().toIso8601String(),
+      );
+    }
+  }
+
+  /// Number of encrypted delta files in [folder] under a key this device
+  /// has neither cached nor retired.
+  Future<int> countUnknownEncryptedFiles(SyncFolder folder) async {
+    final known = [
+      if (await _cachedKey() case final SyncKey key) key,
+      ...await retiredKeys(),
+    ];
+    final files = (await folder.list())
+        .where((e) => e.name.endsWith(SyncCoordinator.deltaEncSuffix));
+    if (known.isEmpty) return files.length;
+    var count = 0;
+    for (final entry in files) {
+      try {
+        final keyId = SyncFileV2.peekKeyId(await folder.read(entry));
+        if (!known.any((k) => constantTimeEquals(k.keyId, keyId))) count++;
+      } catch (_) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  /// Drops key files and unlock attempts this service remembers, e.g. after
+  /// a purge.
+  void clearCaches() {
+    _keyFileCache.clear();
+    _legacyUnlockTried.clear();
   }
 
   /// Works out this device's encryption state for [folder]. If the folder
   /// has a key file, this device has no key, and a v1 passphrase is stored,
   /// tries that passphrase once (off the UI isolate).
   Future<SyncEncryptionState> resolve(SyncFolder folder) async {
-    final files = await readKeyFiles(folder);
+    final scan = await _scanKeyFiles(folder);
+    final files = scan.valid;
     final cached = await _cachedKey();
+    final retired = await retiredKeys();
     final prefs = await SharedPreferences.getInstance();
     final knownKeyId = prefs.getString(knownKeyIdPref);
+
+    // A key file this build can't read never means "unencrypted".
+    if (scan.newer > 0) {
+      return SyncEncryptionState(
+        SyncEncryptionStatus.needsNewerApp,
+        key: cached,
+        retiredKeys: retired,
+      );
+    }
+    if (files.isEmpty && scan.damaged > 0) {
+      return SyncEncryptionState(
+        SyncEncryptionStatus.keyFileDamaged,
+        key: cached,
+        retiredKeys: retired,
+      );
+    }
 
     if (files.isEmpty) {
       if (cached != null || knownKeyId != null) {
         return SyncEncryptionState(
           SyncEncryptionStatus.keyFileMissing,
           key: cached,
+          retiredKeys: retired,
         );
       }
       final legacy = await _legacyPassphrase();
@@ -200,22 +347,26 @@ class SyncEncryptionService {
 
     final winner = files.first.$2;
     final hasRecovery = winner.hasRecoverySlot;
+    // Remembered even on a device without the key, so the key file
+    // vanishing later pauses sync instead of turning encryption off.
+    if (knownKeyId != winner.keyIdHex) {
+      await prefs.setString(knownKeyIdPref, winner.keyIdHex);
+    }
     if (cached != null) {
       if (constantTimeEquals(cached.keyId, winner.keyId)) {
-        if (knownKeyId != cached.keyIdHex) {
-          await prefs.setString(knownKeyIdPref, cached.keyIdHex);
-        }
         return SyncEncryptionState(
           SyncEncryptionStatus.on,
           key: cached,
           folderKeyId: winner.keyIdHex,
           folderHasRecoveryCode: hasRecovery,
+          retiredKeys: retired,
         );
       }
       return SyncEncryptionState(
         SyncEncryptionStatus.keyMismatch,
         folderKeyId: winner.keyIdHex,
         folderHasRecoveryCode: hasRecovery,
+        retiredKeys: retired,
       );
     }
 
@@ -228,6 +379,7 @@ class SyncEncryptionService {
           key: key,
           folderKeyId: winner.keyIdHex,
           folderHasRecoveryCode: hasRecovery,
+          retiredKeys: retired,
         );
       } on SyncKeyFileException {
         // Different passphrase: the user has to enter the new one.
@@ -238,6 +390,7 @@ class SyncEncryptionService {
       SyncEncryptionStatus.locked,
       folderKeyId: winner.keyIdHex,
       folderHasRecoveryCode: hasRecovery,
+      retiredKeys: retired,
     );
   }
 
@@ -245,16 +398,26 @@ class SyncEncryptionService {
   /// under [passphrase] (and a new recovery code if asked), writes the key
   /// file, and caches the key once this device's file is confirmed as the
   /// earliest one.
+  ///
+  /// Throws [SyncUnknownEncryptedFilesException] if the folder already has
+  /// encrypted files under a key this device doesn't have, unless
+  /// [allowUnknownEncryptedFiles] is set.
   Future<SyncEnableResult> enable(
     SyncFolder folder,
     String passphrase, {
     bool createRecoveryCode = true,
+    bool allowUnknownEncryptedFiles = false,
   }) async {
     _checkPassphrase(passphrase);
-    if ((await readKeyFiles(folder)).isNotEmpty) {
+    final scan = await _scanKeyFiles(folder);
+    if (scan.valid.isNotEmpty || scan.newer > 0 || scan.damaged > 0) {
       throw const SyncKeyFileException(
         'Sync encryption is already on. Enter its passphrase instead.',
       );
+    }
+    if (!allowUnknownEncryptedFiles) {
+      final unknown = await countUnknownEncryptedFiles(folder);
+      if (unknown > 0) throw SyncUnknownEncryptedFilesException(unknown);
     }
     final key = SyncKey.generate();
     final slots = [
@@ -290,7 +453,12 @@ class SyncEncryptionService {
     final created = await folder.create(SyncKeyFile.fileName, file.encode());
 
     // Two devices may have turned encryption on at once: the earliest key
-    // file wins, and nothing is encrypted under a key that lost.
+    // file wins, and nothing is encrypted under a key that lost. A
+    // cloud-synced local folder may bring in the other device's file late,
+    // so wait for it before checking.
+    if (folder.settleDelay > Duration.zero) {
+      await Future<void>.delayed(folder.settleDelay);
+    }
     final winner = (await readKeyFiles(folder)).firstOrNull;
     if (winner != null && !constantTimeEquals(winner.$2.keyId, key.keyId)) {
       await folder.delete(created);
@@ -307,7 +475,8 @@ class SyncEncryptionService {
   }
 
   /// Unlocks the folder's key with [passphrase] or [recoveryCode] and caches
-  /// it, replacing any other cached key. Deletes a stored v1 passphrase.
+  /// it. A different key cached before is kept read-only (see [_storeKey]).
+  /// A stored v1 passphrase is kept: v1 files may still need it.
   Future<SyncKey> unlock(
     SyncFolder folder, {
     String? passphrase,
@@ -331,16 +500,20 @@ class SyncEncryptionService {
       type = SyncKeySlotType.passphrase;
     }
     // A passphrase change writes a new file for the same key before deleting
-    // the old one, so try every file of the winning key, newest first.
+    // the old one, so try the newest files of the winning key. At most
+    // [SyncKeyFile.maxFilesTried], so planted copies can't multiply the KDF
+    // work.
     final winnerId = files.first.$2.keyIdHex;
-    final candidates =
-        files.where((f) => f.$2.keyIdHex == winnerId).toList().reversed;
+    final candidates = files
+        .where((f) => f.$2.keyIdHex == winnerId)
+        .toList()
+        .reversed
+        .take(SyncKeyFile.maxFilesTried);
     SyncKeyFileException? lastError;
     for (final (_, file) in candidates) {
       try {
         final key = await _unlock(runCrypto, file, type, secret, kdf);
         await _storeKey(key);
-        await _deleteLegacyPassphrase();
         return key;
       } on SyncKeyFileException catch (e) {
         lastError = e;
@@ -426,13 +599,16 @@ class SyncEncryptionService {
     }
   }
 
-  /// Forgets this device's sync key, the known keyId and any v1 passphrase:
-  /// the device goes back to plaintext sync.
+  /// Forgets this device's sync key, its retired keys and the known keyId:
+  /// the device goes back to unencrypted sync. Only for after every
+  /// encrypted file has been converted back. A stored v1 passphrase is the
+  /// caller's to delete once no v1 file is left.
   Future<void> forgetKey() async {
     await _security.setSyncKey(null);
-    await _deleteLegacyPassphrase();
+    await _security.setSyncKeyring(const []);
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(knownKeyIdPref);
+    await prefs.remove(keySincePref);
     _legacyUnlockTried.clear();
   }
 

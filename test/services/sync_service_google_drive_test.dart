@@ -59,7 +59,18 @@ class InMemoryDirectory extends Fake implements Directory {
 
   @override
   Future<FileSystemEntity> delete({bool recursive = false}) async => this;
+
+  @override
+  Future<Directory> create({bool recursive = false}) async => this;
 }
+
+/// Stubs or verifies an import, whatever the named arguments.
+Future<SyncResult> _importChanges(MockSyncCoordinator coordinator) =>
+    coordinator.importChanges(
+      any(),
+      fingerprints: any(named: 'fingerprints'),
+      completeListing: any(named: 'completeListing'),
+    );
 
 /// Runs [body] in fake time with the sync temp dir kept in memory.
 void runInFakeTime(void Function(FakeAsync async) body) {
@@ -106,10 +117,12 @@ void main() {
     when(() => coordinator.getDeviceId()).thenAnswer((_) async => 'mac');
     when(() => coordinator.getProcessedFiles()).thenAnswer((_) async => {});
     when(() => coordinator.getSkippedFiles()).thenAnswer((_) async => {});
+    when(() => coordinator.getSkippedFileRecords()).thenAnswer((_) async => {});
     when(() => coordinator.clearSkippedFiles()).thenAnswer((_) async {});
+    when(() => coordinator.pruneSkippedFiles(any())).thenAnswer((_) async {});
     when(() => googleDrive.listSyncFilesNamed(any()))
         .thenAnswer((_) async => []);
-    when(() => coordinator.importChanges(any())).thenAnswer(
+    when(() => _importChanges(coordinator)).thenAnswer(
       (_) async => const SyncResult(exportedCount: 0, importedCount: 0),
     );
     when(() => coordinator.exportChanges(any())).thenAnswer(
@@ -291,7 +304,7 @@ void main() {
         async.elapse(const Duration(minutes: 5));
       });
 
-      verifyNever(() => coordinator.importChanges(any()));
+      verifyNever(() => _importChanges(coordinator));
       verifyNever(() => coordinator.exportChanges(any()));
     });
 
@@ -305,7 +318,7 @@ void main() {
         async.elapse(const Duration(minutes: 5));
 
         expect(listCount, 1);
-        verify(() => coordinator.importChanges(any())).called(1);
+        verify(() => _importChanges(coordinator)).called(1);
       });
     });
 
@@ -323,7 +336,7 @@ void main() {
       expect(listCount, 0);
       verifyNever(() => googleDrive.signIn());
       verifyNever(() => googleDrive.requestDrivePermissions());
-      verifyNever(() => coordinator.importChanges(any()));
+      verifyNever(() => _importChanges(coordinator));
     });
 
     test('skips a tick that would overlap a running sync', () {
@@ -394,7 +407,7 @@ void main() {
         async.flushMicrotasks();
         expect(completions, 0);
 
-        when(() => coordinator.importChanges(any())).thenAnswer(
+        when(() => _importChanges(coordinator)).thenAnswer(
           (_) async => const SyncResult(exportedCount: 0, importedCount: 1),
         );
         async.elapse(const Duration(seconds: 10));
@@ -427,7 +440,7 @@ void main() {
         (invocation) =>
             (invocation.positionalArguments[1] as File).writeAsString('{}'),
       );
-      when(() => coordinator.importChanges(any())).thenAnswer((_) async {
+      when(() => _importChanges(coordinator)).thenAnswer((_) async {
         final dir = Directory(p.join(tempDir.path, 'google_sync'));
         final names = dir.listSync().map((f) => p.basename(f.path));
         processed.addAll(names);
@@ -477,7 +490,7 @@ void main() {
       when(() => googleDrive.listSyncFilesCreatedSince(any())).thenAnswer(
         (_) async => [deltaFile('phone_2000_data.json', secondCreated)],
       );
-      when(() => coordinator.importChanges(any()))
+      when(() => _importChanges(coordinator))
           .thenThrow(Exception('database locked'));
       await syncService.performSync(force: true);
       await syncService.performSync(force: true);
@@ -496,7 +509,7 @@ void main() {
           deltaFile('phone_2000_data.json', secondCreated),
         ],
       );
-      when(() => coordinator.importChanges(any())).thenAnswer((_) async {
+      when(() => _importChanges(coordinator)).thenAnswer((_) async {
         processed.add('phone_2000_data.json');
         return const SyncResult(exportedCount: 0, importedCount: 1);
       });
@@ -570,7 +583,7 @@ void main() {
         syncService.encryptionState.value?.status,
         SyncEncryptionStatus.locked,
       );
-      verifyNever(() => coordinator.importChanges(any()));
+      verifyNever(() => _importChanges(coordinator));
       verifyNever(() => coordinator.exportChanges(any()));
     });
 
@@ -586,7 +599,7 @@ void main() {
         syncService.encryptionState.value?.status,
         SyncEncryptionStatus.keyMismatch,
       );
-      verifyNever(() => coordinator.importChanges(any()));
+      verifyNever(() => _importChanges(coordinator));
       verifyNever(() => coordinator.exportChanges(any()));
     });
 
@@ -604,7 +617,7 @@ void main() {
       );
       final keys = verify(() => coordinator.syncKey = captureAny()).captured;
       expect((keys.last as SyncKey).keyIdHex, folderKey.keyIdHex);
-      verify(() => coordinator.importChanges(any())).called(1);
+      verify(() => _importChanges(coordinator)).called(1);
       verify(() => coordinator.exportChanges(any())).called(1);
     });
 
@@ -625,13 +638,13 @@ void main() {
       verify(() => googleDrive.listSyncFilesCreatedSince(any())).called(1);
     });
 
-    test('a change of encryption state lists the whole folder again',
-        () async {
+    test('a change of encryption state lists the whole folder again', () async {
       final cursorKey = 'google_drive_sync_cursor_'
           '${sha256.convert(utf8.encode('desktop@example.com'))}';
       SharedPreferences.setMockInitialValues({
         'sync_type': 'googleDrive',
-        'sync_encryption_marker': 'off:',
+        'sync_encryption_marker':
+            const SyncEncryptionState(SyncEncryptionStatus.off).marker,
         cursorKey: DateTime.utc(2026, 11).toIso8601String(),
       });
       await syncService.performSync(force: true);
@@ -653,7 +666,9 @@ void main() {
       final held = drive.File()
         ..id = 'held'
         ..name = 'phone_1000_data.json'
-        ..createdTime = DateTime.utc(2026, 10, 15, 12);
+        ..size = '2'
+        ..createdTime = DateTime.utc(2026, 10, 15, 12)
+        ..modifiedTime = DateTime.utc(2026, 10, 15, 12);
       final newer = drive.File()
         ..id = 'newer'
         ..name = 'phone_2000_data.enc'
@@ -664,14 +679,19 @@ void main() {
         (invocation) =>
             (invocation.positionalArguments[1] as File).writeAsString('{}'),
       );
-      final skipped = <String, SyncSkipReason>{};
+      final skipped = <String, SyncSkippedFile>{};
       final processed = <String>{};
-      when(() => coordinator.getSkippedFiles())
+      when(() => coordinator.getSkippedFileRecords())
           .thenAnswer((_) async => {...skipped});
       when(() => coordinator.getProcessedFiles())
           .thenAnswer((_) async => {...processed});
-      when(() => coordinator.importChanges(any())).thenAnswer((_) async {
-        skipped['phone_1000_data.json'] = SyncSkipReason.heldForMigration;
+      when(() => _importChanges(coordinator)).thenAnswer((invocation) async {
+        final fingerprints =
+            invocation.namedArguments[#fingerprints] as Map<String, String>;
+        skipped['phone_1000_data.json'] = SyncSkippedFile(
+          SyncSkipReason.heldForMigration,
+          fingerprints['phone_1000_data.json'],
+        );
         processed.add('phone_2000');
         return const SyncResult(exportedCount: 0, importedCount: 1);
       });
@@ -688,6 +708,108 @@ void main() {
           newer.createdTime!.subtract(const Duration(seconds: 60)),
         ),
       ).called(1);
+    });
+
+    test('a skipped file that changed on Drive is downloaded again', () async {
+      drive.File remote(String size, DateTime modified) => drive.File()
+        ..id = 'damaged'
+        ..name = 'phone_1000_data.enc'
+        ..size = size
+        ..createdTime = DateTime.utc(2026, 10, 15, 12)
+        ..modifiedTime = modified;
+      final first = remote('10', DateTime.utc(2026, 10, 15, 12));
+      final skipped = <String, SyncSkippedFile>{};
+      when(() => coordinator.getSkippedFileRecords())
+          .thenAnswer((_) async => {...skipped});
+      when(() => googleDrive.listSyncFiles()).thenAnswer((_) async => [first]);
+      when(() => googleDrive.downloadFile(any(), any())).thenAnswer(
+        (invocation) =>
+            (invocation.positionalArguments[1] as File).writeAsString('x'),
+      );
+      when(() => _importChanges(coordinator)).thenAnswer((invocation) async {
+        final fingerprints =
+            invocation.namedArguments[#fingerprints] as Map<String, String>;
+        skipped['phone_1000_data.enc'] = SyncSkippedFile(
+          SyncSkipReason.unreadable,
+          fingerprints['phone_1000_data.enc'],
+        );
+        return const SyncResult(exportedCount: 0, importedCount: 0);
+      });
+
+      await syncService.performSync(force: true);
+      when(() => googleDrive.listSyncFilesCreatedSince(any()))
+          .thenAnswer((_) async => [first]);
+      await syncService.performSync(force: true);
+      verify(() => googleDrive.downloadFile('damaged', any())).called(1);
+
+      final changed = remote('20', DateTime.utc(2026, 10, 15, 14));
+      when(() => googleDrive.listSyncFilesCreatedSince(any()))
+          .thenAnswer((_) async => [changed]);
+      await syncService.performSync(force: true);
+      verify(() => googleDrive.downloadFile('damaged', any())).called(1);
+    });
+
+    test(
+        'the encryption state is only recorded after a successful sync, '
+        'so a failed sync lists the whole folder again', () async {
+      final cursorKey = 'google_drive_sync_cursor_'
+          '${sha256.convert(utf8.encode('desktop@example.com'))}';
+      SharedPreferences.setMockInitialValues({
+        'sync_type': 'googleDrive',
+        'sync_encryption_marker':
+            const SyncEncryptionState(SyncEncryptionStatus.off).marker,
+        cursorKey: DateTime.utc(2026, 11).toIso8601String(),
+      });
+      await addKeyFile();
+      FlutterSecureStorage.setMockInitialValues({
+        'sync_key_v2': folderKey.toStorage(),
+      });
+      when(() => googleDrive.listSyncFiles())
+          .thenThrow(Exception('network down'));
+      await syncService.performSync(force: true);
+
+      when(() => googleDrive.listSyncFiles()).thenAnswer((_) async => []);
+      await syncService.performSync(force: true);
+      verify(() => googleDrive.listSyncFiles()).called(2);
+      verifyNever(() => googleDrive.listSyncFilesCreatedSince(any()));
+
+      await syncService.performSync(force: true);
+      verify(() => googleDrive.listSyncFilesCreatedSince(any())).called(1);
+    });
+
+    test(
+        'files an interrupted sync left in the temp folder are neither '
+        'imported nor uploaded; only this export is uploaded', () async {
+      final leftover = Directory(p.join(tempDir.path, 'google_sync'))
+        ..createSync();
+      File(p.join(leftover.path, 'mac_1_data.json')).writeAsStringSync('{}');
+      File(p.join(leftover.path, 'phone_1_data.json')).writeAsStringSync('{}');
+      when(() => googleDrive.listSyncFiles()).thenAnswer((_) async => []);
+      List<String>? seenByImport;
+      when(() => _importChanges(coordinator)).thenAnswer((invocation) async {
+        final dir = invocation.positionalArguments.first as Directory;
+        seenByImport = dir.listSync().map((f) => p.basename(f.path)).toList();
+        return const SyncResult(exportedCount: 0, importedCount: 0);
+      });
+      when(() => coordinator.exportChanges(any())).thenAnswer(
+        (invocation) async {
+          final dir = invocation.positionalArguments.first as Directory;
+          File(p.join(dir.path, 'mac_2_data.json')).writeAsStringSync('{}');
+          return const SyncResult(
+            exportedCount: 1,
+            importedCount: 0,
+            exportedFileName: 'mac_2_data.json',
+          );
+        },
+      );
+
+      await syncService.performSync(force: true);
+
+      expect(seenByImport, isEmpty);
+      final uploaded = verify(
+        () => googleDrive.uploadFile(any(), captureAny()),
+      ).captured;
+      expect(uploaded, ['mac_2_data.json']);
     });
 
     test('skipped-file counts are grouped by reason', () async {

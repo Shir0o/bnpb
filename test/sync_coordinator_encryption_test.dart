@@ -207,6 +207,88 @@ void main() {
     expect(await contactIds(), {'later'});
   });
 
+  test(
+      'an unreadable file is read again once it changes '
+      '(e.g. a cloud folder finished syncing it)', () async {
+    final file = File(p.join(syncDir.path, 'other_1_data.json'))
+      ..writeAsStringSync('{"version":2,"contacts":[{"id"');
+    final c = coordinator();
+    await c.importChanges(syncDir);
+    expect(
+      (await c.getSkippedFiles())['other_1_data.json'],
+      SyncSkipReason.unreadable,
+    );
+    // Unchanged: not read again.
+    await c.importChanges(syncDir);
+    expect(await contactIds(), isEmpty);
+
+    file.writeAsStringSync(delta('complete'));
+    file.setLastModifiedSync(DateTime.now().add(const Duration(seconds: 5)));
+    final result = await c.importChanges(syncDir);
+    expect(result.importedCount, 1);
+    expect(await contactIds(), {'complete'});
+    expect(await c.getSkippedFiles(), isEmpty);
+  });
+
+  test('a file that failed authentication is retried when it changes',
+      () async {
+    final wrongDek = SyncKey(key.keyId, testSyncKey(9).dek);
+    writeV2('other_1', 'tampered', withKey: wrongDek);
+    final c = coordinator(syncKey: key);
+    await c.importChanges(syncDir);
+    expect(
+      (await c.getSkippedFiles())['other_1_data.enc'],
+      SyncSkipReason.unreadable,
+    );
+    writeV2('other_1', 'fixed');
+    File(p.join(syncDir.path, 'other_1_data.enc'))
+        .setLastModifiedSync(DateTime.now().add(const Duration(seconds: 5)));
+    await c.importChanges(syncDir);
+    expect(await contactIds(), {'fixed'});
+  });
+
+  test('skip records for files no longer in the folder are dropped', () async {
+    writeV2('other_1', 'gone');
+    final c = coordinator();
+    await c.importChanges(syncDir);
+    expect(await c.getSkippedFiles(), hasLength(1));
+    File(p.join(syncDir.path, 'other_1_data.enc')).deleteSync();
+    await c.importChanges(syncDir);
+    expect(await c.getSkippedFiles(), isEmpty);
+  });
+
+  test('files under a retired key still import; new files use the new key',
+      () async {
+    final oldKey = testSyncKey(4);
+    writeV2('other_1', 'old-key', withKey: oldKey);
+    final c = coordinator(syncKey: key)..retiredKeys = [oldKey];
+    await c.importChanges(syncDir);
+    expect(await contactIds(), {'old-key'});
+
+    await dbHelper.insertContact(
+      Contact(id: 'local', firstName: 'Local', lastName: 'Change'),
+    );
+    final exported = await c.exportChanges(syncDir);
+    final bytes = File(p.join(syncDir.path, exported.exportedFileName!))
+        .readAsBytesSync();
+    expect(SyncFileV2.peekKeyId(bytes), key.keyId);
+  });
+
+  test('rewinding the export cursor only moves it back', () async {
+    SharedPreferences.setMockInitialValues({
+      'sync_last_export_time': '2026-06-01T00:00:00.000Z',
+    });
+    await SyncCoordinator.rewindExportCursor(DateTime.utc(2026, 7));
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+        prefs.getString('sync_last_export_time'), '2026-06-01T00:00:00.000Z');
+    await SyncCoordinator.rewindExportCursor(DateTime.utc(2026, 3));
+    expect(
+        prefs.getString('sync_last_export_time'), '2026-03-01T00:00:00.000Z');
+    await SyncCoordinator.rewindExportCursor(null);
+    expect(prefs.getString('sync_last_export_time'), isNull);
+  });
+
   group('stem dedupe', () {
     test('a .json delta already imported is not imported again as .enc',
         () async {

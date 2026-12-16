@@ -123,7 +123,7 @@ void main() {
       'encrypted round trip, then a reinstall imports the full history',
       () async {
         const passphrase = 'a long shared sync passphrase';
-        final folder = LocalSyncFolder(syncDir);
+        final folder = LocalSyncFolder(syncDir, settleDelay: Duration.zero);
         SyncEncryptionService encryption() => SyncEncryptionService(
               runCrypto: RecordingCryptoRunner().call,
               kdf: fakeKdf,
@@ -177,10 +177,8 @@ void main() {
         );
 
         // Only the key file and encrypted deltas are in the folder.
-        final names = syncDir
-            .listSync()
-            .map((f) => p.basename(f.path))
-            .toList();
+        final names =
+            syncDir.listSync().map((f) => p.basename(f.path)).toList();
         expect(names, contains(SyncKeyFile.fileName));
         expect(
           names.where((n) => n != SyncKeyFile.fileName),

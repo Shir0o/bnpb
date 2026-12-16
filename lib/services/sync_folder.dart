@@ -11,11 +11,20 @@ class SyncFolderEntry {
   final String id;
   final String name;
   final DateTime? createdTime;
+  final DateTime? modifiedTime;
+  final int? size;
+
+  /// False when Drive says this app can't delete the file (for example, a
+  /// file another account put in the folder).
+  final bool canDelete;
 
   const SyncFolderEntry({
     required this.id,
     required this.name,
     this.createdTime,
+    this.modifiedTime,
+    this.size,
+    this.canDelete = true,
   });
 }
 
@@ -32,14 +41,27 @@ abstract class SyncFolder {
   Future<SyncFolderEntry> create(String name, List<int> bytes);
 
   /// Deletes a file permanently: Drive's delete (not Trash), or a local
-  /// overwrite-then-delete.
+  /// overwrite-then-delete. A file that is already gone counts as deleted.
   Future<void> delete(SyncFolderEntry entry);
+
+  /// How long a file written here may take to reach other devices' copies of
+  /// the folder. Turning encryption on waits this long and checks again for
+  /// another device's key file before using its own.
+  Duration get settleDelay;
 }
 
 class LocalSyncFolder implements SyncFolder {
   final Directory directory;
 
-  LocalSyncFolder(this.directory);
+  /// A cloud-synced folder (iCloud, Dropbox, OneDrive) can take a while to
+  /// bring in another device's key file.
+  static Duration defaultSettleDelay = const Duration(seconds: 5);
+
+  LocalSyncFolder(this.directory, {Duration? settleDelay})
+      : settleDelay = settleDelay ?? defaultSettleDelay;
+
+  @override
+  final Duration settleDelay;
 
   @override
   Future<List<SyncFolderEntry>> list({String? nameContains}) async {
@@ -53,7 +75,12 @@ class LocalSyncFolder implements SyncFolder {
       final stat = await entity.stat();
       entries.add(
         SyncFolderEntry(
-            id: entity.path, name: name, createdTime: stat.modified),
+          id: entity.path,
+          name: name,
+          createdTime: stat.modified,
+          modifiedTime: stat.modified,
+          size: stat.size,
+        ),
       );
     }
     return entries;
@@ -68,10 +95,13 @@ class LocalSyncFolder implements SyncFolder {
     final temp = File('${target.path}.tmp');
     await temp.writeAsBytes(bytes, flush: true);
     await temp.rename(target.path);
+    final stat = await target.stat();
     return SyncFolderEntry(
       id: target.path,
       name: name,
-      createdTime: (await target.stat()).modified,
+      createdTime: stat.modified,
+      modifiedTime: stat.modified,
+      size: stat.size,
     );
   }
 
@@ -88,6 +118,9 @@ class DriveSyncFolder implements SyncFolder {
   DriveSyncFolder(this.drive);
 
   @override
+  Duration get settleDelay => Duration.zero;
+
+  @override
   Future<List<SyncFolderEntry>> list({String? nameContains}) async {
     final files = nameContains == null
         ? await drive.listSyncFiles()
@@ -95,7 +128,14 @@ class DriveSyncFolder implements SyncFolder {
     return [
       for (final f in files)
         if (f.id != null && f.name != null)
-          SyncFolderEntry(id: f.id!, name: f.name!, createdTime: f.createdTime),
+          SyncFolderEntry(
+            id: f.id!,
+            name: f.name!,
+            createdTime: f.createdTime,
+            modifiedTime: f.modifiedTime,
+            size: int.tryParse(f.size ?? ''),
+            canDelete: f.capabilities?.canDelete ?? true,
+          ),
     ];
   }
 
@@ -114,5 +154,6 @@ class DriveSyncFolder implements SyncFolder {
   }
 
   @override
-  Future<void> delete(SyncFolderEntry entry) => drive.deleteFile(entry.id);
+  Future<void> delete(SyncFolderEntry entry) =>
+      drive.deleteFile(entry.id, name: entry.name);
 }

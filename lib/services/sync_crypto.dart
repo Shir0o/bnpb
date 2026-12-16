@@ -37,10 +37,8 @@ class SyncKey {
 
   String get keyIdHex => hexEncode(keyId);
 
-  String toStorage() => jsonEncode({
-        'keyId': keyIdHex,
-        'dek': base64Encode(dek),
-      });
+  String toStorage() =>
+      jsonEncode({'keyId': keyIdHex, 'dek': base64Encode(dek)});
 
   static SyncKey? fromStorage(String? value) {
     if (value == null || value.isEmpty) return null;
@@ -125,15 +123,15 @@ class SyncFileV2 {
       ..[4] = version
       ..setRange(5, 5 + SyncKey.keyIdLength, key.keyId)
       ..setRange(5 + SyncKey.keyIdLength, headerLength, n);
-    final sealed = _gcm(key.dek).encryptBytes(
-      plaintext,
-      iv: enc.IV(n),
-      associatedData: _aad(header, stem),
+    final sealed = aes256GcmSeal(
+      key: key.dek,
+      nonce: n,
+      plaintext: plaintext,
+      aad: _aad(header, stem),
     );
-    return Uint8List(headerLength + sealed.bytes.length)
+    return Uint8List(headerLength + sealed.length)
       ..setRange(0, headerLength, header)
-      ..setRange(
-          headerLength, headerLength + sealed.bytes.length, sealed.bytes);
+      ..setRange(headerLength, headerLength + sealed.length, sealed);
   }
 
   /// Reads the keyId of a v2 file without decrypting it.
@@ -159,12 +157,11 @@ class SyncFileV2 {
       headerLength,
     );
     try {
-      return Uint8List.fromList(
-        _gcm(key.dek).decryptBytes(
-          enc.Encrypted(Uint8List.sublistView(bytes, headerLength)),
-          iv: enc.IV(Uint8List.fromList(nonce)),
-          associatedData: _aad(header, stem),
-        ),
+      return aes256GcmOpen(
+        key: key.dek,
+        nonce: Uint8List.fromList(nonce),
+        sealed: Uint8List.sublistView(bytes, headerLength),
+        aad: _aad(header, stem),
       );
     } catch (_) {
       throw const SyncFileException(SyncFileError.authFailed);
@@ -183,10 +180,37 @@ class SyncFileV2 {
 
   static Uint8List _aad(List<int> header, String stem) =>
       Uint8List.fromList([...header, ...utf8.encode(stem)]);
-
-  static enc.Encrypter _gcm(Uint8List key) =>
-      enc.Encrypter(enc.AES(enc.Key(key), mode: enc.AESMode.gcm));
 }
+
+/// AES-256-GCM encryption: returns the ciphertext followed by the 16-byte
+/// tag.
+Uint8List aes256GcmSeal({
+  required Uint8List key,
+  required Uint8List nonce,
+  required List<int> plaintext,
+  required Uint8List aad,
+}) =>
+    _aesGcm(key)
+        .encryptBytes(plaintext, iv: enc.IV(nonce), associatedData: aad)
+        .bytes;
+
+/// AES-256-GCM decryption of ciphertext followed by its tag. Throws if the
+/// tag doesn't verify.
+Uint8List aes256GcmOpen({
+  required Uint8List key,
+  required Uint8List nonce,
+  required Uint8List sealed,
+  required Uint8List aad,
+}) =>
+    Uint8List.fromList(
+      _aesGcm(
+        key,
+      ).decryptBytes(enc.Encrypted(sealed),
+          iv: enc.IV(nonce), associatedData: aad),
+    );
+
+enc.Encrypter _aesGcm(Uint8List key) =>
+    enc.Encrypter(enc.AES(enc.Key(key), mode: enc.AESMode.gcm));
 
 Uint8List randomSyncBytes(int length) {
   final random = Random.secure();

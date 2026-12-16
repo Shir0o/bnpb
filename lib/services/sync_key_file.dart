@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:encrypt/encrypt.dart' as enc;
 import 'package:pointycastle/key_derivators/api.dart' show Argon2Parameters;
 import 'package:pointycastle/key_derivators/argon2.dart';
 
@@ -25,15 +24,20 @@ class SyncKdfParams {
 
   /// Recovery-code slots. The code is 128 random bits, so a slow KDF adds
   /// nothing; this is the cheapest cost the reader accepts.
-  static const recoveryCode =
-      SyncKdfParams(memoryKiB: minMemoryKiB, iterations: minIterations);
+  static const recoveryCode = SyncKdfParams(
+    memoryKiB: minMemoryKiB,
+    iterations: minIterations,
+  );
 
   // Bounds the reader checks before running the KDF, so a planted key file
-  // can't force a huge (or trivially cheap) derivation.
+  // can't force a huge (or trivially cheap) derivation. With at most
+  // [SyncKeyFile.maxSlotsPerType] slots tried in each of
+  // [SyncKeyFile.maxFilesTried] files, an unlock costs at most four
+  // derivations of 128 MiB and 6 passes.
   static const int minMemoryKiB = 19 * 1024;
-  static const int maxMemoryKiB = 256 * 1024;
+  static const int maxMemoryKiB = 128 * 1024;
   static const int minIterations = 2;
-  static const int maxIterations = 10;
+  static const int maxIterations = 6;
   static const int minParallelism = 1;
   static const int maxParallelism = 4;
 
@@ -80,11 +84,20 @@ class SyncKeyFileException implements Exception {
   String toString() => message;
 }
 
+/// A key file written by a newer BNPB: this build can't use it, and must not
+/// treat the folder as unencrypted either.
+class SyncKeyFileNewerVersionException extends SyncKeyFileException {
+  const SyncKeyFileNewerVersionException()
+      : super('The sync key file needs a newer version of BNPB');
+}
+
 /// The passphrase or recovery code didn't unwrap any slot.
 class SyncKeyUnlockException extends SyncKeyFileException {
   const SyncKeyUnlockException()
-      : super("That passphrase doesn't match the sync key used by your other "
-            'devices');
+      : super(
+          "That passphrase doesn't match the sync key used by your other "
+          'devices',
+        );
 }
 
 class SyncKeySlot {
@@ -151,6 +164,14 @@ class SyncKeyFile {
   static const String format = 'bnpb-sync-key';
   static const int formatVersion = 1;
 
+  /// A key file has at most this many slots of each type. This build writes
+  /// one; a file with more is rejected as damaged.
+  static const int maxSlotsPerType = 2;
+
+  /// An unlock tries at most this many key files for the folder's key (a
+  /// passphrase change briefly leaves two).
+  static const int maxFilesTried = 2;
+
   final Uint8List keyId;
   final DateTime createdAt;
   final List<SyncKeySlot> slots;
@@ -184,9 +205,14 @@ class SyncKeyFile {
   static SyncKeyFile parse(List<int> bytes) {
     try {
       final json = jsonDecode(utf8.decode(bytes));
-      if (json is! Map<String, dynamic> ||
-          json['format'] != format ||
-          json['version'] != formatVersion) {
+      if (json is! Map<String, dynamic> || json['format'] != format) {
+        throw const SyncKeyFileException('Unsupported sync key file');
+      }
+      final version = json['version'];
+      if (version is int && version > formatVersion) {
+        throw const SyncKeyFileNewerVersionException();
+      }
+      if (version != formatVersion) {
         throw const SyncKeyFileException('Unsupported sync key file');
       }
       final keyId = hexDecode(json['keyId'] as String);
@@ -198,6 +224,11 @@ class SyncKeyFile {
           .toList();
       if (slots.isEmpty) {
         throw const SyncKeyFileException('Sync key file has no slots');
+      }
+      for (final type in SyncKeySlotType.values) {
+        if (slots.where((s) => s.type == type).length > maxSlotsPerType) {
+          throw const SyncKeyFileException('Sync key file has too many slots');
+        }
       }
       return SyncKeyFile(
         keyId: keyId,
@@ -222,17 +253,18 @@ class SyncKeyFile {
     final salt = randomSyncBytes(SyncKeySlot.saltLength);
     final nonce = randomSyncBytes(SyncKeySlot.nonceLength);
     final kek = kdf(secret, salt, params);
-    final sealed = _gcm(kek).encryptBytes(
-      key.dek,
-      iv: enc.IV(nonce),
-      associatedData: _slotAad(key.keyId, type, params, salt),
+    final sealed = aes256GcmSeal(
+      key: kek,
+      nonce: nonce,
+      plaintext: key.dek,
+      aad: _slotAad(key.keyId, type, params, salt),
     );
     return SyncKeySlot(
       type: type,
       params: params,
       salt: salt,
       nonce: nonce,
-      wrapped: sealed.bytes,
+      wrapped: sealed,
     );
   }
 
@@ -246,12 +278,13 @@ class SyncKeyFile {
     for (final slot in checkUnlockable(type)) {
       final kek = kdf(secret, slot.salt, slot.params);
       try {
-        final dek = _gcm(kek).decryptBytes(
-          enc.Encrypted(slot.wrapped),
-          iv: enc.IV(slot.nonce),
-          associatedData: _slotAad(keyId, type, slot.params, slot.salt),
+        final dek = aes256GcmOpen(
+          key: kek,
+          nonce: slot.nonce,
+          sealed: slot.wrapped,
+          aad: _slotAad(keyId, type, slot.params, slot.salt),
         );
-        return SyncKey(keyId, Uint8List.fromList(dek));
+        return SyncKey(keyId, dek);
       } catch (_) {
         continue;
       }
@@ -285,7 +318,7 @@ class SyncKeyFile {
         createdAt: createdAt,
         slots: [
           slot,
-          ...slots.where((s) => s.type != SyncKeySlotType.passphrase),
+          ...slots.where((s) => s.type != SyncKeySlotType.passphrase)
         ],
       );
 
@@ -310,9 +343,6 @@ class SyncKeyFile {
           ].join('|'),
         ),
       );
-
-  static enc.Encrypter _gcm(Uint8List key) =>
-      enc.Encrypter(enc.AES(enc.Key(key), mode: enc.AESMode.gcm));
 }
 
 /// The secret bytes for a passphrase slot. Leading and trailing whitespace is

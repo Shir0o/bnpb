@@ -50,6 +50,12 @@ class FakeSyncFolder implements SyncFolder {
   DateTime _clock = DateTime.utc(2026, 1, 1);
   int deletes = 0;
 
+  @override
+  Duration settleDelay = Duration.zero;
+
+  /// Names of files Drive would refuse to delete.
+  final Set<String> undeletable = {};
+
   /// Makes the next [read] of a file named [name] return these bytes.
   final Map<String, Uint8List> corruptReads = {};
 
@@ -61,6 +67,9 @@ class FakeSyncFolder implements SyncFolder {
       id: 'id${_nextId++}',
       name: name,
       createdTime: createdTime ?? _clock,
+      modifiedTime: createdTime ?? _clock,
+      size: bytes.length,
+      canDelete: !undeletable.contains(name),
     );
     files[entry.id] = (entry, Uint8List.fromList(bytes));
     return entry;

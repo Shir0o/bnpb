@@ -1,6 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:bnpb/db/db_helper.dart';
 import 'package:bnpb/services/security_service.dart';
+import 'package:bnpb/services/sync_coordinator.dart';
+import 'package:bnpb/services/sync_encryption.dart';
+import 'package:bnpb/services/sync_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,6 +59,7 @@ void main() {
     );
     secure = {
       'sync_key_v2': testSyncKey().toStorage(),
+      'sync_keyring_v2': jsonEncode([testSyncKey(2).toStorage()]),
       'sync_passphrase': 'an earlier sync passphrase',
     };
     FlutterSecureStorage.setMockInitialValues(secure);
@@ -63,6 +69,7 @@ void main() {
       'sync_encryption_key_id': testSyncKey().keyIdHex,
       'sync_encryption_marker': 'on:${testSyncKey().keyIdHex}',
       'sync_skipped_files': '{"a_1_data.json":"heldForMigration"}',
+      'sync_encryption_key_since': '2026-01-01T00:00:00.000Z',
     });
   });
 
@@ -84,6 +91,7 @@ void main() {
     await SecurityService().secureDeleteAllData();
 
     expect(secure.containsKey('sync_key_v2'), isFalse);
+    expect(secure.containsKey('sync_keyring_v2'), isFalse);
     expect(secure.containsKey('sync_passphrase'), isFalse);
     final left = syncDir.listSync().map((f) => p.basename(f.path)).toSet();
     expect(left.intersection(doomed.toSet()), isEmpty);
@@ -96,9 +104,25 @@ void main() {
       'sync_encryption_key_id',
       'sync_encryption_marker',
       'sync_skipped_files',
+      'sync_encryption_key_since',
       'sync_directory_path',
     ]) {
       expect(prefs.containsKey(key), isFalse, reason: key);
     }
+  });
+
+  test('purge also drops the sync key and state held in memory', () async {
+    final sync = SyncService()
+      ..syncCoordinator = (SyncCoordinator(DBHelper())
+        ..syncKey = testSyncKey()
+        ..retiredKeys = [testSyncKey(2)]);
+    sync.encryptionState.value = SyncEncryptionState(
+      SyncEncryptionStatus.on,
+      key: testSyncKey(),
+    );
+
+    await SecurityService().secureDeleteAllData();
+
+    expect(sync.encryptionState.value, isNull);
   });
 }

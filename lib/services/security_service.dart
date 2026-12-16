@@ -45,6 +45,27 @@ class SecurityService {
   static const _syncPassphraseKey = 'sync_passphrase';
   // The shared sync key {keyId, DEK}. The passphrase is never stored.
   static const _syncKeyV2Key = 'sync_key_v2';
+  // Earlier sync keys this device used, kept read-only so files written
+  // under them stay readable after the folder's key changes.
+  static const _syncKeyringKey = 'sync_keyring_v2';
+
+  /// Sync preferences a purge removes (cursors are removed by prefix).
+  static const syncPrefsToPurge = [
+    'sync_encryption_key_id',
+    'sync_encryption_key_since',
+    'sync_encryption_marker',
+    'sync_skipped_files',
+    'sync_directory_path',
+    'sync_type',
+  ];
+
+  static final List<void Function()> _purgeListeners = [];
+
+  /// Registers [listener] to run after [secureDeleteAllData], so services
+  /// can drop keys and state they hold in memory.
+  static void addPurgeListener(void Function() listener) {
+    if (!_purgeListeners.contains(listener)) _purgeListeners.add(listener);
+  }
 
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
   final LocalAuthentication _localAuth = LocalAuthentication();
@@ -196,6 +217,31 @@ class SecurityService {
     await _secureStorage.write(key: _syncKeyV2Key, value: key.toStorage());
   }
 
+  /// Earlier sync keys kept for reading old files.
+  Future<List<SyncKey>> getSyncKeyring() async {
+    final raw = await _secureStorage.read(key: _syncKeyringKey);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      return [
+        for (final item in jsonDecode(raw) as List)
+          if (SyncKey.fromStorage(item as String?) case final SyncKey key) key,
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> setSyncKeyring(List<SyncKey> keys) async {
+    if (keys.isEmpty) {
+      await _secureStorage.delete(key: _syncKeyringKey);
+      return;
+    }
+    await _secureStorage.write(
+      key: _syncKeyringKey,
+      value: jsonEncode([for (final k in keys) k.toStorage()]),
+    );
+  }
+
   /// Whether biometric authentication is currently toggled on.
   Future<bool> isBiometricEnabled() async {
     final value = await _secureStorage.read(key: _biometricToggleKey);
@@ -270,6 +316,14 @@ class SecurityService {
     await _secureStorage.delete(key: _mcpBearerTokenKey);
     await _secureStorage.delete(key: _syncPassphraseKey);
     await _secureStorage.delete(key: _syncKeyV2Key);
+    await _secureStorage.delete(key: _syncKeyringKey);
+    for (final listener in List.of(_purgeListeners)) {
+      try {
+        listener();
+      } catch (e) {
+        debugPrint('Purge listener failed: $e');
+      }
+    }
 
     // 3. Securely wipe and remove database files.
     if (await dbFile.exists()) {
@@ -327,11 +381,9 @@ class SecurityService {
     for (final key in syncPrefKeys) {
       await prefs.remove(key);
     }
-    await prefs.remove('sync_encryption_key_id');
-    await prefs.remove('sync_encryption_marker');
-    await prefs.remove('sync_skipped_files');
-    await prefs.remove('sync_directory_path');
-    await prefs.remove('sync_type');
+    for (final key in syncPrefsToPurge) {
+      await prefs.remove(key);
+    }
 
     // 5. Remove every remaining in-app AI artifact (model files, semantic
     // vector index, provider credentials, ai.* preferences). These don't

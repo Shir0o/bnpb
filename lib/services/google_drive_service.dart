@@ -371,8 +371,10 @@ class GoogleDriveService {
     if (cached != null) return cached;
 
     final folderId = await _executeWithRetry(() async {
+      // Only a folder the signed-in account owns: a folder someone else
+      // shared under the same name must not become the sync folder.
       final query =
-          "name = '$folderName' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+          "name = '$folderName' and mimeType = 'application/vnd.google-apps.folder' and 'me' in owners and trashed = false";
       final folderList = await _driveApi!.files
           .list(q: query)
           .timeout(const Duration(seconds: 10));
@@ -491,13 +493,20 @@ class GoogleDriveService {
   }
 
   /// Permanently deletes a file. Unlike moving it to Trash, nothing is kept
-  /// for 30 days.
-  Future<void> deleteFile(String fileId) async {
-    await _executeWithRetry(() async {
-      await _driveApi!.files
-          .delete(fileId)
-          .timeout(const Duration(seconds: 15));
-    });
+  /// for 30 days. A file that is already gone counts as deleted; a file
+  /// Drive won't let this app delete throws [DriveDeleteDeniedException].
+  Future<void> deleteFile(String fileId, {String? name}) async {
+    try {
+      await _executeWithRetry(() async {
+        await _driveApi!.files
+            .delete(fileId)
+            .timeout(const Duration(seconds: 15));
+      });
+    } on drive.DetailedApiRequestError catch (e) {
+      if (e.status == 404) return;
+      if (e.status == 403) throw DriveDeleteDeniedException(name);
+      rethrow;
+    }
   }
 
   Future<List<drive.File>> _listSyncFolder(
@@ -520,7 +529,8 @@ class GoogleDriveService {
               " and createdTime > '${createdAfter.toUtc().toIso8601String()}'";
         }
         if (nameContains != null) {
-          query += " and name contains '${nameContains.replaceAll("'", "\\'")}'";
+          query +=
+              " and name contains '${nameContains.replaceAll("'", "\\'")}'";
         }
         final allFiles = <drive.File>[];
         String? pageToken;
@@ -529,8 +539,8 @@ class GoogleDriveService {
           final fileList = await _driveApi!.files
               .list(
                 q: query,
-                $fields:
-                    'nextPageToken, files(id, name, createdTime, modifiedTime, size)',
+                $fields: 'nextPageToken, files(id, name, createdTime, '
+                    'modifiedTime, size, capabilities/canDelete)',
                 pageSize: 1000,
                 pageToken: pageToken,
               )
@@ -666,4 +676,18 @@ class GoogleDriveService {
       return builder.takeBytes();
     });
   }
+}
+
+/// Drive refused to delete a sync file, usually because another account
+/// owns it.
+class DriveDeleteDeniedException implements Exception {
+  final String? fileName;
+  const DriveDeleteDeniedException(this.fileName);
+
+  @override
+  String toString() => fileName == null
+      ? "Google Drive didn't let BNPB delete a sync file. Delete it in "
+          'Google Drive.'
+      : "Google Drive didn't let BNPB delete $fileName. Delete it in the "
+          'BNPB-Sync folder in Google Drive.';
 }
