@@ -503,6 +503,57 @@ void main() {
       expect(listRequests.last['q'], startsWith("'folder2' in parents"));
     });
 
+    test('only a folder this account owns becomes the sync folder', () async {
+      final folderQueries = <String>[];
+      service.setDriveApiForTest(
+        drive.DriveApi(
+          MockClient((request) async {
+            final query = request.url.queryParameters['q'] ?? '';
+            if (query.contains('mimeType')) folderQueries.add(query);
+            return jsonResponse({
+              'files': [
+                {'id': 'folder1', 'name': 'BNPB-Sync'},
+              ],
+            });
+          }),
+        ),
+      );
+
+      await service.listSyncFiles();
+
+      expect(folderQueries.single, contains("'me' in owners"));
+    });
+
+    test(
+        'deleting a file that is already gone succeeds; a refused delete '
+        'says to delete it in Drive', () async {
+      var status = 404;
+      service.setDriveApiForTest(
+        drive.DriveApi(
+          MockClient((request) async {
+            expect(request.method, 'DELETE');
+            return jsonResponse({
+              'error': {'code': status, 'message': 'nope'},
+            }, status);
+          }),
+        ),
+      );
+
+      await service.deleteFile('gone', name: 'a_1_data.json');
+
+      status = 403;
+      await expectLater(
+        service.deleteFile('theirs', name: 'b_1_data.json'),
+        throwsA(
+          isA<DriveDeleteDeniedException>().having(
+            (e) => e.toString(),
+            'message',
+            contains('Delete it in the BNPB-Sync folder'),
+          ),
+        ),
+      );
+    });
+
     test('looks up the sync folder again after a 404 for it', () async {
       var folderId = 'folder1';
       service.setDriveApiForTest(

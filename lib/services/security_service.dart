@@ -15,6 +15,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 import '../constants/storage.dart';
 import '../db/db_helper.dart';
 import 'ai_removal_cleanup.dart';
+import 'sync_crypto.dart';
 
 /// Coordinates secure storage, biometric authentication, and data purging.
 class SecurityService {
@@ -40,7 +41,31 @@ class SecurityService {
   static const _passwordHashKey = 'lock_password_hash';
   static const _passwordSaltKey = 'lock_password_salt';
   static const _biometricToggleKey = 'lock_biometric_enabled';
+  // Format-v1 sync passphrase (only read now, to upgrade to the sync key).
   static const _syncPassphraseKey = 'sync_passphrase';
+  // The shared sync key {keyId, DEK}. The passphrase is never stored.
+  static const _syncKeyV2Key = 'sync_key_v2';
+  // Earlier sync keys this device used, kept read-only so files written
+  // under them stay readable after the folder's key changes.
+  static const _syncKeyringKey = 'sync_keyring_v2';
+
+  /// Sync preferences a purge removes (cursors are removed by prefix).
+  static const syncPrefsToPurge = [
+    'sync_encryption_key_id',
+    'sync_encryption_key_since',
+    'sync_encryption_marker',
+    'sync_skipped_files',
+    'sync_directory_path',
+    'sync_type',
+  ];
+
+  static final List<void Function()> _purgeListeners = [];
+
+  /// Registers [listener] to run after [secureDeleteAllData], so services
+  /// can drop keys and state they hold in memory.
+  static void addPurgeListener(void Function() listener) {
+    if (!_purgeListeners.contains(listener)) _purgeListeners.add(listener);
+  }
 
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
   final LocalAuthentication _localAuth = LocalAuthentication();
@@ -179,6 +204,44 @@ class SecurityService {
     );
   }
 
+  /// Returns the cached sync key, if this device has one.
+  Future<SyncKey?> getSyncKey() async =>
+      SyncKey.fromStorage(await _secureStorage.read(key: _syncKeyV2Key));
+
+  /// Caches or clears the sync key.
+  Future<void> setSyncKey(SyncKey? key) async {
+    if (key == null) {
+      await _secureStorage.delete(key: _syncKeyV2Key);
+      return;
+    }
+    await _secureStorage.write(key: _syncKeyV2Key, value: key.toStorage());
+  }
+
+  /// Earlier sync keys kept for reading old files.
+  Future<List<SyncKey>> getSyncKeyring() async {
+    final raw = await _secureStorage.read(key: _syncKeyringKey);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      return [
+        for (final item in jsonDecode(raw) as List)
+          if (SyncKey.fromStorage(item as String?) case final SyncKey key) key,
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> setSyncKeyring(List<SyncKey> keys) async {
+    if (keys.isEmpty) {
+      await _secureStorage.delete(key: _syncKeyringKey);
+      return;
+    }
+    await _secureStorage.write(
+      key: _syncKeyringKey,
+      value: jsonEncode([for (final k in keys) k.toStorage()]),
+    );
+  }
+
   /// Whether biometric authentication is currently toggled on.
   Future<bool> isBiometricEnabled() async {
     final value = await _secureStorage.read(key: _biometricToggleKey);
@@ -252,20 +315,29 @@ class SecurityService {
     await _secureStorage.delete(key: _biometricToggleKey);
     await _secureStorage.delete(key: _mcpBearerTokenKey);
     await _secureStorage.delete(key: _syncPassphraseKey);
+    await _secureStorage.delete(key: _syncKeyV2Key);
+    await _secureStorage.delete(key: _syncKeyringKey);
+    for (final listener in List.of(_purgeListeners)) {
+      try {
+        listener();
+      } catch (e) {
+        debugPrint('Purge listener failed: $e');
+      }
+    }
 
     // 3. Securely wipe and remove database files.
     if (await dbFile.exists()) {
-      await _securelyWipeFile(dbFile);
+      await securelyWipeFile(dbFile);
     }
 
     // Also wipe WAL and SHM files if they exist (common for SQLite)
     final walFile = File('${dbFile.path}-wal');
     if (await walFile.exists()) {
-      await _securelyWipeFile(walFile);
+      await securelyWipeFile(walFile);
     }
     final shmFile = File('${dbFile.path}-shm');
     if (await shmFile.exists()) {
-      await _securelyWipeFile(shmFile);
+      await securelyWipeFile(shmFile);
     }
 
     // Also close any other cached databases and handle sqflite cleanup.
@@ -274,14 +346,14 @@ class SecurityService {
     // 4. Clean up backups and fallback key.
     if (await backupDir.exists()) {
       final backups = await backupDir.list().toList();
-      await Future.wait(backups.whereType<File>().map(_securelyWipeFile));
+      await Future.wait(backups.whereType<File>().map(securelyWipeFile));
       await backupDir.delete(recursive: true);
     }
 
     final supportDir = await getApplicationSupportDirectory();
     final fallbackKeyFile = File(p.join(supportDir.path, '.db_key'));
     if (await fallbackKeyFile.exists()) {
-      await _securelyWipeFile(fallbackKeyFile);
+      await securelyWipeFile(fallbackKeyFile);
     }
 
     // Clear sync configuration/cursors and any local sync files.
@@ -295,8 +367,10 @@ class SecurityService {
           syncFiles.whereType<File>().where((file) {
             final name = p.basename(file.path);
             return name.endsWith('_data.json') ||
-                name.endsWith('_data.json.tmp');
-          }).map(_securelyWipeFile),
+                name.endsWith('_data.json.tmp') ||
+                name.endsWith('_data.enc') ||
+                name.endsWith('_data.enc.tmp');
+          }).map(securelyWipeFile),
         );
       }
     }
@@ -307,8 +381,9 @@ class SecurityService {
     for (final key in syncPrefKeys) {
       await prefs.remove(key);
     }
-    await prefs.remove('sync_directory_path');
-    await prefs.remove('sync_type');
+    for (final key in syncPrefsToPurge) {
+      await prefs.remove(key);
+    }
 
     // 5. Remove every remaining in-app AI artifact (model files, semantic
     // vector index, provider credentials, ai.* preferences). These don't
@@ -358,7 +433,8 @@ class SecurityService {
     return base64Encode(hash.bytes);
   }
 
-  Future<void> _securelyWipeFile(File file) async {
+  /// Overwrites [file] with zeros, then deletes it.
+  static Future<void> securelyWipeFile(File file) async {
     final length = await file.length();
     final raf = await file.open(mode: FileMode.write);
     const chunkSize = 4096;

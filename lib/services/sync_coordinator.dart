@@ -13,6 +13,38 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:bnpb/services/sync_cipher.dart';
+import 'package:bnpb/services/sync_crypto.dart';
+
+/// Why an import left a delta file unprocessed. A skipped file is retried
+/// when the device's encryption state changes, or when the file itself
+/// changes (its size or modified time).
+enum SyncSkipReason {
+  /// A plaintext or format-v1 file on a device that has a sync key: held for
+  /// "Encrypt existing sync files" rather than imported, so nobody with write
+  /// access to the folder can inject changes.
+  heldForMigration,
+
+  /// An encrypted file this device has no key (or v1 passphrase) for.
+  locked,
+
+  /// A v2 file encrypted under a different sync key.
+  wrongKey,
+
+  /// Damaged, tampered, renamed, or under the wrong v1 passphrase.
+  unreadable,
+
+  /// A newer file format: needs a newer BNPB.
+  needsNewerApp,
+}
+
+/// A delta file an import skipped, and the size and modified time it had
+/// then. A file that changes since is read again.
+class SyncSkippedFile {
+  final SyncSkipReason reason;
+  final String? fingerprint;
+
+  const SyncSkippedFile(this.reason, this.fingerprint);
+}
 
 class SyncCoordinator {
   static const _lastExportKey = 'sync_last_export_time';
@@ -22,13 +54,83 @@ class SyncCoordinator {
   static const _catchUpDoneKey = 'sync_export_catch_up_v1';
   static const _deviceIdKey = 'sync_device_id';
   static const _processedFilesKey = 'sync_processed_files';
+  static const _skippedFilesKey = 'sync_skipped_files';
+
+  static const deltaJsonSuffix = '_data.json';
+  static const deltaEncSuffix = '_data.enc';
 
   final DBHelper _db;
+  final SyncCryptoRunner _runCrypto;
 
-  /// When set, new deltas are encrypted with this shared sync passphrase.
+  /// The shared sync key. When set, new deltas are format-v2 `.enc` files and
+  /// plaintext or v1 deltas are held for the migrator instead of imported.
+  SyncKey? syncKey;
+
+  /// A format-v1 sync passphrase, used only while [syncKey] is null: v1
+  /// files are read with it and new deltas are written as v1.
   String? syncPassphrase;
 
-  SyncCoordinator(this._db, {this.syncPassphrase});
+  /// Earlier sync keys this device used, kept so files written under them
+  /// can still be read. Never used to write.
+  List<SyncKey> retiredKeys = const [];
+
+  SyncCoordinator(
+    this._db, {
+    this.syncKey,
+    this.syncPassphrase,
+    SyncCryptoRunner? runCrypto,
+  }) : _runCrypto = runCrypto ?? runSyncCryptoInIsolate;
+
+  /// `<deviceId>_<epochMs>` for a delta file name, or null if [name] isn't a
+  /// delta file.
+  static String? deltaStem(String name) {
+    if (name.endsWith(deltaJsonSuffix)) {
+      return name.substring(0, name.length - deltaJsonSuffix.length);
+    }
+    if (name.endsWith(deltaEncSuffix)) {
+      return name.substring(0, name.length - deltaEncSuffix.length);
+    }
+    return null;
+  }
+
+  static bool isDeltaFile(String name) => deltaStem(name) != null;
+
+  /// Processed files are recorded by stem, so a `.json` delta and its `.enc`
+  /// copy count once. Older builds recorded the full `.json` name.
+  static bool isProcessed(Set<String> processed, String name) {
+    final stem = deltaStem(name);
+    if (stem == null) return processed.contains(name);
+    return processed.contains(stem) ||
+        processed.contains('$stem$deltaJsonSuffix');
+  }
+
+  /// Identifies a file's content for [SyncSkippedFile]: its size and
+  /// modified time.
+  static String fingerprint(int? size, DateTime? modified) =>
+      '${size ?? '?'}:${modified?.toUtc().millisecondsSinceEpoch ?? '?'}';
+
+  /// Moves the export cursor back to [to] (or to the start when null), so
+  /// the next export includes every change made since then. Used when this
+  /// device's sync key is replaced: what it exported under the old key is
+  /// exported again under the new one.
+  static Future<void> rewindExportCursor(DateTime? to) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (to == null) {
+      await prefs.remove(_lastExportKey);
+      return;
+    }
+    final current = prefs.getString(_lastExportKey);
+    final currentTime = current == null ? null : DateTime.tryParse(current);
+    if (currentTime == null || currentTime.isBefore(to)) return;
+    await prefs.setString(_lastExportKey, to.toUtc().toIso8601String());
+  }
+
+  static int deltaTimestamp(String name) {
+    final stem = deltaStem(name) ?? name;
+    final lastUnderscore = stem.lastIndexOf('_');
+    if (lastUnderscore == -1) return 0;
+    return int.tryParse(stem.substring(lastUnderscore + 1)) ?? 0;
+  }
 
   Future<String> getDeviceId() async {
     final prefs = await SharedPreferences.getInstance();
@@ -63,8 +165,74 @@ class SyncCoordinator {
   Future<void> _markFileProcessed(String filename) async {
     final prefs = await SharedPreferences.getInstance();
     final list = (prefs.getStringList(_processedFilesKey) ?? []).toList();
-    list.add(filename);
+    list.add(deltaStem(filename) ?? filename);
     await prefs.setStringList(_processedFilesKey, list);
+  }
+
+  /// Delta files left unprocessed for an encryption reason, by file name.
+  Future<Map<String, SyncSkipReason>> getSkippedFiles() async => {
+        for (final e in (await getSkippedFileRecords()).entries)
+          e.key: e.value.reason,
+      };
+
+  /// Skipped delta files with the fingerprint each had when skipped.
+  Future<Map<String, SyncSkippedFile>> getSkippedFileRecords() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_skippedFilesKey);
+    if (raw == null) return {};
+    SyncSkipReason? reasonOf(Object? name) =>
+        SyncSkipReason.values.where((r) => r.name == name).firstOrNull;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final result = <String, SyncSkippedFile>{};
+      for (final entry in map.entries) {
+        final value = entry.value;
+        // Entries saved before fingerprints have none, so they're read again.
+        final reason = value is Map ? reasonOf(value['r']) : reasonOf(value);
+        if (reason == null) continue;
+        result[entry.key] = SyncSkippedFile(
+          reason,
+          value is Map ? value['f'] as String? : null,
+        );
+      }
+      return result;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _saveSkippedFiles(Map<String, SyncSkippedFile> skipped) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (skipped.isEmpty) {
+      await prefs.remove(_skippedFilesKey);
+      return;
+    }
+    await prefs.setString(
+      _skippedFilesKey,
+      jsonEncode({
+        for (final e in skipped.entries)
+          e.key: {'r': e.value.reason.name, 'f': e.value.fingerprint},
+      }),
+    );
+  }
+
+  /// Forgets skipped files so the next import retries them.
+  Future<void> clearSkippedFiles() => _saveSkippedFiles({});
+
+  /// Forgets the skipped files with [reason] only.
+  Future<void> removeSkippedFiles(SyncSkipReason reason) async {
+    final records = await getSkippedFileRecords();
+    records.removeWhere((_, record) => record.reason == reason);
+    await _saveSkippedFiles(records);
+  }
+
+  /// Forgets skipped files that are no longer in the sync folder. [present]
+  /// must be the names from a complete listing.
+  Future<void> pruneSkippedFiles(Set<String> present) async {
+    final records = await getSkippedFileRecords();
+    final before = records.length;
+    records.removeWhere((name, _) => !present.contains(name));
+    if (records.length != before) await _saveSkippedFiles(records);
   }
 
   Future<SyncResult> exportChanges(Directory syncDir) async {
@@ -162,15 +330,26 @@ class SyncCoordinator {
     };
 
     final jsonStr = jsonEncode(data);
-    final content = (syncPassphrase?.isNotEmpty ?? false)
-        ? SyncCipher.encryptPayload(jsonStr, syncPassphrase!)
-        : jsonStr;
     final deviceId = await getDeviceId();
     final successTimestamp = now.millisecondsSinceEpoch;
-    final filename = '${deviceId}_${successTimestamp}_data.json';
+    final stem = '${deviceId}_$successTimestamp';
+    final key = syncKey;
+    final passphrase = syncPassphrase;
+    final String filename;
+    final List<int> content;
+    if (key != null) {
+      filename = '$stem$deltaEncSuffix';
+      content = await _encryptV2(_runCrypto, jsonStr, key, stem);
+    } else if (passphrase != null && passphrase.isNotEmpty) {
+      filename = '$stem$deltaJsonSuffix';
+      content = utf8.encode(await _encryptV1(_runCrypto, jsonStr, passphrase));
+    } else {
+      filename = '$stem$deltaJsonSuffix';
+      content = utf8.encode(jsonStr);
+    }
 
     final tempFile = File(p.join(syncDir.path, '$filename.tmp'));
-    await tempFile.writeAsString(content, flush: true);
+    await tempFile.writeAsBytes(content, flush: true);
     final finalFile = File(p.join(syncDir.path, filename));
     await tempFile.rename(finalFile.path);
 
@@ -178,6 +357,7 @@ class SyncCoordinator {
     await prefs.setBool(_catchUpDoneKey, true);
 
     return SyncResult(
+      exportedFileName: filename,
       exportedCount: contacts.length +
           interactions.length +
           prayers.length +
@@ -189,81 +369,193 @@ class SyncCoordinator {
     );
   }
 
-  Future<SyncResult> importChanges(Directory syncDir) async {
+  /// Imports the delta files in [syncDir]. [fingerprints] gives the
+  /// remote fingerprint of downloaded files (Drive); otherwise each file's
+  /// size and modified time are used. When [syncDir] is the sync folder
+  /// itself ([completeListing]), skip records for files no longer there are
+  /// dropped.
+  Future<SyncResult> importChanges(
+    Directory syncDir, {
+    Map<String, String>? fingerprints,
+    bool completeListing = true,
+  }) async {
     if (!await syncDir.exists()) {
       return const SyncResult(exportedCount: 0, importedCount: 0);
     }
 
     final deviceId = await getDeviceId();
     final processed = await _getProcessedFiles();
+    final skipped = await getSkippedFileRecords();
 
-    final files =
-        await syncDir.list().where((f) => f is File).cast<File>().where((f) {
+    final listed =
+        await syncDir.list().where((f) => f is File).cast<File>().toList();
+    if (completeListing) {
+      final present = listed.map((f) => p.basename(f.path)).toSet();
+      skipped.removeWhere((name, _) => !present.contains(name));
+    }
+    final files = listed.where((f) {
       final name = p.basename(f.path);
-      return name.endsWith('_data.json') &&
+      return isDeltaFile(name) &&
           !name.startsWith(deviceId) &&
-          !processed.contains(name);
+          !isProcessed(processed, name);
     }).toList();
 
     files.sort((a, b) {
-      final nameA = p.basename(a.path);
-      final nameB = p.basename(b.path);
-      final timeA = _extractTimestamp(nameA);
-      final timeB = _extractTimestamp(nameB);
+      final timeA = deltaTimestamp(p.basename(a.path));
+      final timeB = deltaTimestamp(p.basename(b.path));
       return timeA.compareTo(timeB);
     });
 
     int importCount = 0;
 
     for (final file in files) {
+      final name = p.basename(file.path);
       try {
-        final content = await file.readAsString();
-        if (content.isEmpty) continue;
-
-        final decoded = jsonDecode(content);
-        Map<String, dynamic> data;
-        if (SyncCipher.isEncryptedEnvelope(decoded)) {
-          final passphrase = syncPassphrase;
-          if (passphrase == null || passphrase.isEmpty) {
-            debugPrint(
-              'Skipping encrypted sync file ${p.basename(file.path)}: '
-              'no sync passphrase configured',
-            );
-            continue;
-          }
-          data = SyncCipher.decryptPayload(
-            decoded as Map<String, dynamic>,
-            passphrase,
-          );
-        } else if (decoded is Map<String, dynamic> && decoded.containsKey('version')) {
-          // Legacy plaintext delta; still import so old devices migrate.
-          data = decoded;
+        final String fingerprint;
+        final remote = fingerprints?[name];
+        if (remote != null) {
+          fingerprint = remote;
         } else {
+          final stat = await file.stat();
+          fingerprint = SyncCoordinator.fingerprint(stat.size, stat.modified);
+        }
+        // Skipped before and unchanged since: nothing new to read.
+        if (skipped[name]?.fingerprint == fingerprint) continue;
+        skipped.remove(name);
+
+        final bytes = await file.readAsBytes();
+        if (bytes.isEmpty) continue;
+
+        final decoded = await _decodeDelta(bytes, name);
+        final reason = decoded.skip;
+        if (reason != null) {
+          debugPrint('Skipping sync file $name: ${reason.name}');
+          skipped[name] = SyncSkippedFile(reason, fingerprint);
           continue;
         }
 
-        await importSyncData(data);
-        await _markFileProcessed(p.basename(file.path));
+        await importSyncData(decoded.data!);
+        await _markFileProcessed(name);
+        processed.add(deltaStem(name)!);
         importCount++;
       } catch (e) {
+        // Not marked processed or skipped: retried on the next sync.
         debugPrint('Error importing file ${file.path}: $e');
       }
     }
 
+    // A held `.json` file whose `.enc` copy was imported is done.
+    skipped.removeWhere((name, _) => isProcessed(processed, name));
+    await _saveSkippedFiles(skipped);
+
     return SyncResult(exportedCount: 0, importedCount: importCount);
   }
 
-  int _extractTimestamp(String filename) {
-    try {
-      final withoutSuffix = filename.replaceAll('_data.json', '');
-      final lastUnderscore = withoutSuffix.lastIndexOf('_');
-      if (lastUnderscore != -1) {
-        final tsPart = withoutSuffix.substring(lastUnderscore + 1);
-        return int.tryParse(tsPart) ?? 0;
+  Future<({Map<String, dynamic>? data, SyncSkipReason? skip})> _decodeDelta(
+    Uint8List bytes,
+    String name,
+  ) async {
+    ({Map<String, dynamic>? data, SyncSkipReason? skip}) skip(
+      SyncSkipReason reason,
+    ) =>
+        (data: null, skip: reason);
+
+    final key = syncKey;
+    if (SyncFileV2.hasMagic(bytes)) {
+      try {
+        final keyId = SyncFileV2.peekKeyId(bytes);
+        final match = [if (key != null) key, ...retiredKeys]
+            .where((k) => constantTimeEquals(keyId, k.keyId))
+            .firstOrNull;
+        if (match == null) {
+          return skip(
+            key == null ? SyncSkipReason.locked : SyncSkipReason.wrongKey,
+          );
+        }
+        final data =
+            await _decryptV2(_runCrypto, bytes, match, deltaStem(name)!);
+        return (data: data, skip: null);
+      } on SyncFileException catch (e) {
+        return skip(switch (e.error) {
+          SyncFileError.unsupportedVersion => SyncSkipReason.needsNewerApp,
+          SyncFileError.wrongKey => SyncSkipReason.wrongKey,
+          _ => SyncSkipReason.unreadable,
+        });
+      } on FormatException {
+        return skip(SyncSkipReason.unreadable);
       }
-    } catch (_) {}
-    return 0;
+    }
+
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(bytes));
+    } on FormatException {
+      return skip(SyncSkipReason.unreadable);
+    }
+    if (SyncCipher.isEncryptedEnvelope(decoded)) {
+      if (key != null) return skip(SyncSkipReason.heldForMigration);
+      final passphrase = syncPassphrase;
+      if (passphrase == null || passphrase.isEmpty) {
+        return skip(SyncSkipReason.locked);
+      }
+      try {
+        final data = await _decryptV1(
+          _runCrypto,
+          decoded as Map<String, dynamic>,
+          passphrase,
+        );
+        return (data: data, skip: null);
+      } on SyncCipherException {
+        return skip(SyncSkipReason.unreadable);
+      }
+    }
+    if (decoded is Map<String, dynamic> && decoded.containsKey('version')) {
+      // Legacy plaintext delta: imported only while no sync key is set.
+      if (key != null) return skip(SyncSkipReason.heldForMigration);
+      return (data: decoded, skip: null);
+    }
+    return skip(SyncSkipReason.unreadable);
   }
+
+  // Static so the closures sent to the crypto isolate capture only their
+  // arguments, never the coordinator or its database.
+  static Future<Uint8List> _encryptV2(
+    SyncCryptoRunner run,
+    String json,
+    SyncKey key,
+    String stem,
+  ) =>
+      run(() => SyncFileV2.encrypt(utf8.encode(json), key: key, stem: stem));
+
+  static Future<Map<String, dynamic>> _decryptV2(
+    SyncCryptoRunner run,
+    Uint8List bytes,
+    SyncKey key,
+    String stem,
+  ) =>
+      run(() {
+        final json = jsonDecode(
+          utf8.decode(SyncFileV2.decrypt(bytes, key: key, stem: stem)),
+        );
+        if (json is! Map<String, dynamic> || !json.containsKey('version')) {
+          throw const SyncFileException(SyncFileError.authFailed);
+        }
+        return json;
+      });
+
+  static Future<String> _encryptV1(
+    SyncCryptoRunner run,
+    String json,
+    String passphrase,
+  ) =>
+      run(() => SyncCipher.encryptPayload(json, passphrase));
+
+  static Future<Map<String, dynamic>> _decryptV1(
+    SyncCryptoRunner run,
+    Map<String, dynamic> envelope,
+    String passphrase,
+  ) =>
+      run(() => SyncCipher.decryptPayload(envelope, passphrase));
 
   Future<void> importSyncData(Map<String, dynamic> data) async {
     // Merge Contacts
@@ -930,5 +1222,13 @@ class SyncCoordinator {
 class SyncResult {
   final int exportedCount;
   final int importedCount;
-  const SyncResult({required this.exportedCount, required this.importedCount});
+
+  /// The delta file this export wrote, if any.
+  final String? exportedFileName;
+
+  const SyncResult({
+    required this.exportedCount,
+    required this.importedCount,
+    this.exportedFileName,
+  });
 }
