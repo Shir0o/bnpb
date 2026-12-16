@@ -364,6 +364,49 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
         expect(ids('General chit-chat'), isEmpty);
         expect(ids('Boba - general notes'), isEmpty);
       });
+
+      test('leaves a first name shared by two contacts unmatched', () {
+        const ambiguous = [
+          '',
+          'Boba - Alice',
+          'Boba - Alice and Bob',
+        ];
+        final ambiguousPeople = [
+          Contact(id: 'as', firstName: 'Alice', lastName: 'Smith'),
+          Contact(id: 'aj', firstName: 'Alice', lastName: 'Jones'),
+          Contact(id: 'b', firstName: 'Bob'),
+        ];
+        String csv(String comment) =>
+            'activity name,time started,time ended,comment,categories,'
+            'record tags,duration,duration minutes\n'
+            '"Meal",2026-12-16 14:00:00,2026-12-16 14:30:00,"$comment",'
+            '"E","Contact",0:30:0,30\n';
+        expect(
+          TimeTrackerParser.parseCsv(csv(ambiguous[0]), contacts: ambiguousPeople)
+              .first
+              .matchedContactIds,
+          isEmpty,
+        );
+        expect(
+          TimeTrackerParser.parseCsv(csv(ambiguous[1]), contacts: ambiguousPeople)
+              .first
+              .matchedContactIds,
+          isEmpty,
+        );
+        expect(
+          TimeTrackerParser.parseCsv(csv(ambiguous[2]), contacts: ambiguousPeople)
+              .first
+              .matchedContactIds,
+          ['b'],
+        );
+        expect(
+          TimeTrackerParser.parseCsv(
+            csv('Boba - Alice Smith'),
+            contacts: ambiguousPeople,
+          ).first.matchedContactIds,
+          ['as'],
+        );
+      });
     });
 
     group('repairLegacyImport', () {
