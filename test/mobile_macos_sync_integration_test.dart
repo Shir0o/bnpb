@@ -1,12 +1,19 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bnpb/db/db_helper.dart';
 import 'package:bnpb/models/contact.dart';
 import 'package:bnpb/services/sync_coordinator.dart';
+import 'package:bnpb/services/sync_encryption.dart';
+import 'package:bnpb/services/sync_folder.dart';
+import 'package:bnpb/services/sync_key_file.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'helpers/sync_crypto_fakes.dart';
 
 void main() {
   setUpAll(() {
@@ -111,6 +118,107 @@ void main() {
         );
       },
     );
+
+    test(
+      'encrypted round trip, then a reinstall imports the full history',
+      () async {
+        const passphrase = 'a long shared sync passphrase';
+        final folder = LocalSyncFolder(syncDir);
+        SyncEncryptionService encryption() => SyncEncryptionService(
+              runCrypto: RecordingCryptoRunner().call,
+              kdf: fakeKdf,
+              passphraseParams: minKdfParams,
+              recoveryParams: minKdfParams,
+            );
+        Future<SyncCoordinator> coordinatorFor(
+          SyncEncryptionService service,
+        ) async {
+          final state = await service.resolve(folder);
+          expect(state.status, SyncEncryptionStatus.on);
+          return SyncCoordinator(dbHelper, syncKey: state.key);
+        }
+
+        // The phone turns encryption on and syncs a contact.
+        await mobile.activate();
+        final mobileEncryption = encryption();
+        await mobileEncryption.enable(folder, passphrase);
+        final mobileCoordinator = await coordinatorFor(mobileEncryption);
+        await dbHelper.insertContact(
+          Contact(id: 'mobile-contact', firstName: 'Mobile', lastName: 'One'),
+        );
+        await mobileCoordinator.exportChanges(syncDir);
+        await mobile.savePreferences();
+
+        // The Mac is locked until the passphrase is entered there.
+        await mac.activate();
+        final macEncryption = encryption();
+        expect(
+          (await macEncryption.resolve(folder)).status,
+          SyncEncryptionStatus.locked,
+        );
+        await macEncryption.unlock(folder, passphrase: passphrase);
+        final macCoordinator = await coordinatorFor(macEncryption);
+        await macCoordinator.importChanges(syncDir);
+        expect(
+          (await dbHelper.getContacts()).map((c) => c.id),
+          contains('mobile-contact'),
+        );
+        await dbHelper.insertContact(
+          Contact(id: 'mac-contact', firstName: 'Mac', lastName: 'Two'),
+        );
+        await macCoordinator.exportChanges(syncDir);
+        await mac.savePreferences();
+
+        await mobile.activate();
+        await mobileCoordinator.importChanges(syncDir);
+        expect(
+          (await dbHelper.getContacts()).map((c) => c.id),
+          containsAll(['mobile-contact', 'mac-contact']),
+        );
+
+        // Only the key file and encrypted deltas are in the folder.
+        final names = syncDir
+            .listSync()
+            .map((f) => p.basename(f.path))
+            .toList();
+        expect(names, contains(SyncKeyFile.fileName));
+        expect(
+          names.where((n) => n != SyncKeyFile.fileName),
+          everyElement(endsWith('_data.enc')),
+        );
+        for (final name in names) {
+          final text = latin1.decode(
+            File(p.join(syncDir.path, name)).readAsBytesSync(),
+            allowInvalid: true,
+          );
+          expect(text, isNot(contains('Mobile')));
+          expect(text, isNot(contains('mac-contact')));
+        }
+
+        // Reinstall the Mac: empty database, preferences and secure storage.
+        final reinstalledDb = await databaseFactory.openDatabase(
+          p.join(tempDir.path, 'mac-reinstalled.db'),
+        );
+        await dbHelper.createSchemaForTest(reinstalledDb);
+        final reinstalled = _ClientSession('mac-reinstalled', reinstalledDb);
+        await reinstalled.activate();
+        final reinstalledEncryption = encryption();
+        expect(
+          (await reinstalledEncryption.resolve(folder)).status,
+          SyncEncryptionStatus.locked,
+        );
+        await reinstalledEncryption.unlock(folder, passphrase: passphrase);
+        final reinstalledCoordinator =
+            await coordinatorFor(reinstalledEncryption);
+        final imported = await reinstalledCoordinator.importChanges(syncDir);
+        expect(imported.importedCount, 2);
+        expect(
+          (await dbHelper.getContacts()).map((c) => c.id),
+          containsAll(['mobile-contact', 'mac-contact']),
+        );
+        await reinstalledDb.close();
+      },
+    );
   });
 }
 
@@ -122,6 +230,8 @@ class _ClientSession {
   final String deviceId;
   final Database database;
   final Map<String, Object> _preferences;
+  // Each device's own secure storage; the mock writes into this map.
+  final Map<String, String> _secureStorage = {};
 
   _ClientSession(this.deviceId, this.database)
       : _preferences = <String, Object>{_deviceIdKey: deviceId};
@@ -129,6 +239,7 @@ class _ClientSession {
   Future<void> activate() async {
     DBHelper.setDatabaseForTest(database);
     SharedPreferences.setMockInitialValues(_preferences);
+    FlutterSecureStorage.setMockInitialValues(_secureStorage);
   }
 
   Future<void> savePreferences() async {
@@ -141,6 +252,10 @@ class _ClientSession {
     }
     if (processedFiles != null) {
       _preferences[_processedFilesKey] = processedFiles;
+    }
+    final knownKeyId = prefs.getString(SyncEncryptionService.knownKeyIdPref);
+    if (knownKeyId != null) {
+      _preferences[SyncEncryptionService.knownKeyIdPref] = knownKeyId;
     }
   }
 }

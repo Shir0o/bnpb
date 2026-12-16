@@ -1,11 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bnpb/services/google_drive_service.dart';
 import 'package:bnpb/services/sync_coordinator.dart';
+import 'package:bnpb/services/sync_crypto.dart';
+import 'package:bnpb/services/sync_encryption.dart';
+import 'package:bnpb/services/sync_key_file.dart';
 import 'package:bnpb/services/sync_service.dart';
+import 'package:crypto/crypto.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
@@ -14,6 +20,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/sync_crypto_fakes.dart';
 
 class MockGoogleDriveService extends Mock implements GoogleDriveService {}
 
@@ -77,12 +85,19 @@ void main() {
     tempDir = Directory.systemTemp.createTempSync('google_sync_test');
     PathProviderPlatform.instance = MockPathProviderPlatform(tempDir);
     SharedPreferences.setMockInitialValues({'sync_type': 'googleDrive'});
+    FlutterSecureStorage.setMockInitialValues({});
 
     googleDrive = MockGoogleDriveService();
     coordinator = MockSyncCoordinator();
     syncService = SyncService()
       ..googleDriveService = googleDrive
-      ..syncCoordinator = coordinator;
+      ..syncCoordinator = coordinator
+      ..syncEncryptionService = SyncEncryptionService(
+        runCrypto: RecordingCryptoRunner().call,
+        kdf: fakeKdf,
+        passphraseParams: minKdfParams,
+        recoveryParams: minKdfParams,
+      );
 
     final googleUser = MockGoogleSignInAccount();
     when(() => googleUser.email).thenReturn('desktop@example.com');
@@ -90,6 +105,10 @@ void main() {
     when(() => googleDrive.uploadFile(any(), any())).thenAnswer((_) async {});
     when(() => coordinator.getDeviceId()).thenAnswer((_) async => 'mac');
     when(() => coordinator.getProcessedFiles()).thenAnswer((_) async => {});
+    when(() => coordinator.getSkippedFiles()).thenAnswer((_) async => {});
+    when(() => coordinator.clearSkippedFiles()).thenAnswer((_) async {});
+    when(() => googleDrive.listSyncFilesNamed(any()))
+        .thenAnswer((_) async => []);
     when(() => coordinator.importChanges(any())).thenAnswer(
       (_) async => const SyncResult(exportedCount: 0, importedCount: 0),
     );
@@ -502,6 +521,187 @@ void main() {
       await syncService.performSync(force: true);
 
       verify(() => googleDrive.downloadFile(any(), any())).called(1);
+    });
+  });
+
+  group('sync encryption', () {
+    final keyFileCreated = DateTime.utc(2026, 10, 1);
+    late SyncKey folderKey;
+
+    /// Puts a key file for [folderKey] in the mocked Drive folder.
+    Future<void> addKeyFile() async {
+      final fake = FakeSyncFolder();
+      final service = SyncEncryptionService(
+        runCrypto: RecordingCryptoRunner().call,
+        kdf: fakeKdf,
+        passphraseParams: minKdfParams,
+        recoveryParams: minKdfParams,
+      );
+      FlutterSecureStorage.setMockInitialValues({});
+      final result = await service.enable(fake, 'a long sync passphrase');
+      folderKey = result.key;
+      final bytes = fake.bytesOf(SyncKeyFile.fileName);
+      when(() => googleDrive.listSyncFilesNamed(any())).thenAnswer(
+        (_) async => [
+          drive.File()
+            ..id = 'key-file'
+            ..name = SyncKeyFile.fileName
+            ..createdTime = keyFileCreated,
+        ],
+      );
+      when(() => googleDrive.downloadFileBytes('key-file'))
+          .thenAnswer((_) async => bytes);
+    }
+
+    setUp(() {
+      when(() => googleDrive.listSyncFiles()).thenAnswer((_) async => []);
+      when(() => googleDrive.listSyncFilesCreatedSince(any()))
+          .thenAnswer((_) async => []);
+    });
+
+    test('a key file without a key on this device pauses import and export',
+        () async {
+      await addKeyFile();
+      FlutterSecureStorage.setMockInitialValues({});
+
+      await syncService.performSync(force: true);
+
+      expect(
+        syncService.encryptionState.value?.status,
+        SyncEncryptionStatus.locked,
+      );
+      verifyNever(() => coordinator.importChanges(any()));
+      verifyNever(() => coordinator.exportChanges(any()));
+    });
+
+    test('a keyId mismatch stops sync', () async {
+      await addKeyFile();
+      FlutterSecureStorage.setMockInitialValues({
+        'sync_key_v2': testSyncKey(9).toStorage(),
+      });
+
+      await syncService.performSync(force: true);
+
+      expect(
+        syncService.encryptionState.value?.status,
+        SyncEncryptionStatus.keyMismatch,
+      );
+      verifyNever(() => coordinator.importChanges(any()));
+      verifyNever(() => coordinator.exportChanges(any()));
+    });
+
+    test('with the matching key the coordinator encrypts', () async {
+      await addKeyFile();
+      FlutterSecureStorage.setMockInitialValues({
+        'sync_key_v2': folderKey.toStorage(),
+      });
+
+      await syncService.performSync(force: true);
+
+      expect(
+        syncService.encryptionState.value?.status,
+        SyncEncryptionStatus.on,
+      );
+      final keys = verify(() => coordinator.syncKey = captureAny()).captured;
+      expect((keys.last as SyncKey).keyIdHex, folderKey.keyIdHex);
+      verify(() => coordinator.importChanges(any())).called(1);
+      verify(() => coordinator.exportChanges(any())).called(1);
+    });
+
+    test('the first sync after upgrading ignores the Drive cursor once',
+        () async {
+      // A cursor saved by an older build, which never listed .enc files.
+      final cursorKey = 'google_drive_sync_cursor_'
+          '${sha256.convert(utf8.encode('desktop@example.com'))}';
+      SharedPreferences.setMockInitialValues({
+        'sync_type': 'googleDrive',
+        cursorKey: DateTime.utc(2026, 11).toIso8601String(),
+      });
+
+      await syncService.performSync(force: true);
+      await syncService.performSync(force: true);
+
+      verify(() => googleDrive.listSyncFiles()).called(1);
+      verify(() => googleDrive.listSyncFilesCreatedSince(any())).called(1);
+    });
+
+    test('a change of encryption state lists the whole folder again',
+        () async {
+      final cursorKey = 'google_drive_sync_cursor_'
+          '${sha256.convert(utf8.encode('desktop@example.com'))}';
+      SharedPreferences.setMockInitialValues({
+        'sync_type': 'googleDrive',
+        'sync_encryption_marker': 'off:',
+        cursorKey: DateTime.utc(2026, 11).toIso8601String(),
+      });
+      await syncService.performSync(force: true);
+      verifyNever(() => googleDrive.listSyncFiles());
+      verifyNever(() => coordinator.clearSkippedFiles());
+
+      await addKeyFile();
+      FlutterSecureStorage.setMockInitialValues({
+        'sync_key_v2': folderKey.toStorage(),
+      });
+      await syncService.performSync(force: true);
+
+      verify(() => googleDrive.listSyncFiles()).called(1);
+      verify(() => coordinator.clearSkippedFiles()).called(1);
+    });
+
+    test('skipped files are not downloaded again and do not hold the cursor',
+        () async {
+      final held = drive.File()
+        ..id = 'held'
+        ..name = 'phone_1000_data.json'
+        ..createdTime = DateTime.utc(2026, 10, 15, 12);
+      final newer = drive.File()
+        ..id = 'newer'
+        ..name = 'phone_2000_data.enc'
+        ..createdTime = DateTime.utc(2026, 10, 15, 13);
+      when(() => googleDrive.listSyncFiles())
+          .thenAnswer((_) async => [held, newer]);
+      when(() => googleDrive.downloadFile(any(), any())).thenAnswer(
+        (invocation) =>
+            (invocation.positionalArguments[1] as File).writeAsString('{}'),
+      );
+      final skipped = <String, SyncSkipReason>{};
+      final processed = <String>{};
+      when(() => coordinator.getSkippedFiles())
+          .thenAnswer((_) async => {...skipped});
+      when(() => coordinator.getProcessedFiles())
+          .thenAnswer((_) async => {...processed});
+      when(() => coordinator.importChanges(any())).thenAnswer((_) async {
+        skipped['phone_1000_data.json'] = SyncSkipReason.heldForMigration;
+        processed.add('phone_2000');
+        return const SyncResult(exportedCount: 0, importedCount: 1);
+      });
+
+      await syncService.performSync(force: true);
+      when(() => googleDrive.listSyncFilesCreatedSince(any()))
+          .thenAnswer((_) async => [held, newer]);
+      await syncService.performSync(force: true);
+
+      verify(() => googleDrive.downloadFile('held', any())).called(1);
+      verify(() => googleDrive.downloadFile('newer', any())).called(1);
+      verify(
+        () => googleDrive.listSyncFilesCreatedSince(
+          newer.createdTime!.subtract(const Duration(seconds: 60)),
+        ),
+      ).called(1);
+    });
+
+    test('skipped-file counts are grouped by reason', () async {
+      when(() => coordinator.getSkippedFiles()).thenAnswer(
+        (_) async => {
+          'a_1_data.json': SyncSkipReason.heldForMigration,
+          'a_2_data.json': SyncSkipReason.heldForMigration,
+          'b_1_data.enc': SyncSkipReason.wrongKey,
+        },
+      );
+      expect(await syncService.getSkippedFileCounts(), {
+        SyncSkipReason.heldForMigration: 2,
+        SyncSkipReason.wrongKey: 1,
+      });
     });
   });
 }
