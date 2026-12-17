@@ -501,13 +501,20 @@ class SyncService {
         final key = state.key!;
         final (keyEntry, keyFile) =
             (await _encryption.readKeyFiles(folder)).first;
-        final keyFileTime = keyEntry.createdTime;
-        // The earlier of the two: a passphrase change rewrites the file, and
-        // the time inside it isn't authenticated.
-        final encryptedSince =
-            keyFileTime != null && keyFileTime.isBefore(keyFile.createdAt)
-                ? keyFileTime
-                : keyFile.createdAt;
+        // The earliest trustworthy bound. The local record of when this
+        // device started using the key and the folder entry's createdTime
+        // can't be edited through the sync folder; the time inside the key
+        // file isn't authenticated, so it's only a fallback. The earliest
+        // wins so a passphrase change (which rewrites the file and moves its
+        // entry time) can't hide files written since encryption was turned
+        // on.
+        final encryptedSince = [
+          await _encryption.keySince(),
+          keyEntry.createdTime,
+          keyFile.createdAt,
+        ].whereType<DateTime>().reduce(
+              (a, b) => a.isBefore(b) ? a : b,
+            );
         final stored = await _encryption.legacyPassphrase();
         final migrator = SyncMigrator(
           folder,

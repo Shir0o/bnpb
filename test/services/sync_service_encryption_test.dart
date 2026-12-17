@@ -287,6 +287,37 @@ void main() {
     expect(secure.containsKey('sync_passphrase'), isFalse);
   });
 
+  test(
+      'later-files check ignores a raised createdAt after the key file is '
+      'rewritten', () async {
+    await service.enableEncryption(passphrase);
+    // After a passphrase change the key file is rewritten, so its folder
+    // entry time moves. Someone with write access to the folder also edits
+    // the unauthenticated createdAt inside it to hide what they wrote since
+    // encryption was turned on.
+    final keyFile = File(p.join(dir.path, SyncKeyFile.fileName));
+    final json = jsonDecode(keyFile.readAsStringSync()) as Map<String, dynamic>;
+    json['createdAt'] =
+        DateTime.now().toUtc().add(const Duration(hours: 10)).toIso8601String();
+    keyFile.writeAsStringSync(jsonEncode(json));
+    keyFile.setLastModifiedSync(
+      DateTime.now().toUtc().add(const Duration(minutes: 2)),
+    );
+    // Planted after encryption was turned on, before the rewrite.
+    write(
+      'stranger_9_data.json',
+      utf8.encode(delta('b')),
+      modified: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+    );
+
+    final report = await service.encryptExistingFiles();
+
+    expect(report.laterFiles, 1);
+    expect(report.laterDeviceIds, {'stranger'});
+    expect(report.complete, isFalse);
+    expect(names(), contains('stranger_9_data.json'));
+  });
+
   test('encrypting existing files only forgets the files it held', () async {
     await service.enableEncryption(passphrase);
     final prefs = await SharedPreferences.getInstance();
