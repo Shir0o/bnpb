@@ -145,7 +145,7 @@ class Contact {
       id: contactId != null && contactId.isNotEmpty
           ? contactId
           : const Uuid().v4(),
-      firstName: map['firstName'] as String,
+      firstName: (map['firstName'] as String?) ?? '',
       middleName: (map['middleName'] ?? '') as String,
       lastName: map['lastName'] as String?,
       nickname: map['nickname'] as String?,

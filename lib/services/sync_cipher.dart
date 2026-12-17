@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:encrypt/encrypt.dart';
 
+import 'pbkdf2.dart';
+
 /// Passphrase-based encryption for synced delta payloads.
 ///
 /// The sync folder/Drive is transport, not a trust boundary: every exported
@@ -77,7 +79,8 @@ class SyncCipher {
         ciphertext: ciphertext,
       );
       if (!_constantTimeEquals(expected, mac)) {
-        throw const SyncCipherException('Wrong sync passphrase or corrupted file');
+        throw const SyncCipherException(
+            'Wrong sync passphrase or corrupted file');
       }
       final encrypter = Encrypter(
         AES(Key(Uint8List.fromList(keys.sublist(0, 32))), mode: AESMode.cbc),
@@ -94,7 +97,8 @@ class SyncCipher {
     } on SyncCipherException {
       rethrow;
     } catch (_) {
-      throw const SyncCipherException('Wrong sync passphrase or corrupted file');
+      throw const SyncCipherException(
+          'Wrong sync passphrase or corrupted file');
     }
   }
 
@@ -102,31 +106,9 @@ class SyncCipher {
     String passphrase,
     List<int> salt,
     int iterations,
-  ) {
-    final hmac = Hmac(sha256, utf8.encode(passphrase));
-    List<int> block(int index) {
-      var u = hmac
-          .convert([
-            ...salt,
-            (index >> 24) & 0xff,
-            (index >> 16) & 0xff,
-            (index >> 8) & 0xff,
-            index & 0xff,
-          ])
-          .bytes;
-      final out = List<int>.from(u);
-      for (var round = 1; round < iterations; round++) {
-        u = hmac.convert(u).bytes;
-        for (var i = 0; i < out.length; i++) {
-          out[i] ^= u[i];
-        }
-      }
-      return out;
-    }
-
-    // 64 bytes: first half AES-256 key, second half HMAC-SHA256 key.
-    return [...block(1), ...block(2)];
-  }
+  ) =>
+      // 64 bytes: first half AES-256 key, second half HMAC-SHA256 key.
+      pbkdf2HmacSha256(passphrase, salt, iterations, length: 64).toList();
 
   static List<int> _mac(
     List<int> macKey, {
@@ -135,8 +117,7 @@ class SyncCipher {
     required List<int> ciphertext,
   }) {
     return Hmac(sha256, macKey)
-        .convert([...utf8.encode(format), ...salt, ...iv, ...ciphertext])
-        .bytes;
+        .convert([...utf8.encode(format), ...salt, ...iv, ...ciphertext]).bytes;
   }
 
   static bool _constantTimeEquals(List<int> a, List<int> b) {

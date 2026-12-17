@@ -3,11 +3,11 @@ import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../main.dart' show CrispColorScheme;
 import '../repositories/analytics_repository.dart';
 import '../repositories/relationship_insights_repository.dart';
+import '../services/secure_app_state.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/hide_on_scroll_scaffold.dart';
 import 'review_page.dart';
@@ -52,8 +52,7 @@ class _AnalyticsPageState extends State<AnalyticsPage>
   bool _isLoading = true;
   AnalyticsRange _selectedRange = AnalyticsRange.last30Days;
 
-  static const String _dismissedInsightsPrefKey =
-      'analytics.insights.dismissed';
+  static const AnalyticsInsightStore _insightStore = AnalyticsInsightStore();
 
   @override
   void initState() {
@@ -76,11 +75,7 @@ class _AnalyticsPageState extends State<AnalyticsPage>
       results = await Future.wait([
         _repository.buildSummary(rangeStart: start, rangeEnd: now),
         _insightsRepository.buildInsights(),
-        SharedPreferences.getInstance().then(
-          (prefs) =>
-              prefs.getStringList(_dismissedInsightsPrefKey)?.toSet() ??
-              <String>{},
-        ),
+        _insightStore.loadDismissed(),
       ]);
     } catch (_) {
       // Surface the error state instead of leaving the page spinning.
@@ -110,8 +105,7 @@ class _AnalyticsPageState extends State<AnalyticsPage>
     setState(() {
       _dismissedInsightIds = updated;
     });
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_dismissedInsightsPrefKey, updated.toList());
+    await _insightStore.saveDismissed(updated);
   }
 
   @override

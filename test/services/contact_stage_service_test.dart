@@ -145,6 +145,15 @@ void main() {
       final suggestions = await service.buildSuggestions(dbHelper.contacts);
 
       expect(suggestions, isEmpty);
+      expect(
+        dbHelper.appState['review.stageSuggestions.dismissed'],
+        contains('c1:Second contact'),
+      );
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.containsKey('review.stageSuggestions.dismissed'),
+        isFalse,
+      );
     });
   });
 

@@ -27,7 +27,7 @@ import '../models/relationship.dart';
 import '../models/stage_move.dart';
 
 class DBHelper {
-  static const _dbVersion = 25;
+  static const _dbVersion = 26;
 
   static final DBHelper _instance = DBHelper._();
   static DBHelper? _testOverride;
@@ -259,6 +259,19 @@ class DBHelper {
 
     await _createPrayedLog(db);
     await _createCandidateInteractions(db);
+    await _createAppState(db);
+  }
+
+  /// Encrypted key/value store for app state that used to live in plaintext
+  /// SharedPreferences (relationship metadata and dismissals).
+  Future<void> _createAppState(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_state (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updatedAt TEXT NOT NULL DEFAULT (datetime('now'))
+      )
+    ''');
   }
 
   /// Staging queue for time tracking CSV candidates. Synced
@@ -700,6 +713,9 @@ class DBHelper {
     if (oldVersion < 25) {
       await _makePrayerContactIdNullable(db);
     }
+    if (oldVersion < 26) {
+      await _createAppState(db);
+    }
   }
 
   /// v25: `prayer_requests.contactId` becomes nullable so a request can be a
@@ -842,6 +858,38 @@ class DBHelper {
       'prayerCount': prayerCount,
       'lastUpdate': lastUpdate,
     };
+  }
+
+  // --- Encrypted app state ---
+
+  Future<String?> getAppState(String key) async {
+    final db = await database;
+    final rows = await db.query(
+      'app_state',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['value'] as String?;
+  }
+
+  Future<void> setAppState(String key, String value) async {
+    final db = await database;
+    await db.insert(
+      'app_state',
+      {
+        'key': key,
+        'value': value,
+        'updatedAt': DateTime.now().toUtc().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteAppState(String key) async {
+    final db = await database;
+    await db.delete('app_state', where: 'key = ?', whereArgs: [key]);
   }
 
   // --- Maintenance Methods ---

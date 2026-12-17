@@ -18,6 +18,21 @@ import 'package:bnpb/db/daos/relationship_dao.dart';
 import 'package:bnpb/db/daos/prayer_list_dao.dart';
 
 class MockDBHelper implements DBHelper {
+  final Map<String, String> appState = {};
+
+  @override
+  Future<String?> getAppState(String key) async => appState[key];
+
+  @override
+  Future<void> setAppState(String key, String value) async {
+    appState[key] = value;
+  }
+
+  @override
+  Future<void> deleteAppState(String key) async {
+    appState.remove(key);
+  }
+
   late final CandidateInteractionDao _candidateInteractionDao =
       _MockCandidateInteractionDao(this);
   @override

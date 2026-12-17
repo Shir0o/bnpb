@@ -1,8 +1,7 @@
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
-
 import '../models/recurring_log_pattern.dart';
+import 'secure_app_state.dart';
 
 class RecurringLogPreference {
   const RecurringLogPreference({
@@ -140,11 +139,14 @@ class RecurringLogPreferences {
 }
 
 class RecurringLogPreferenceStore {
+  RecurringLogPreferenceStore({SecureAppStateStore? store})
+      : _store = store ?? SecureAppStateStore();
+
   static const String _prefsKey = 'recurring_log.preferences';
+  final SecureAppStateStore _store;
 
   Future<RecurringLogPreferences> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_prefsKey);
+    final raw = await _store.readString(_prefsKey);
     if (raw == null || raw.isEmpty) return RecurringLogPreferences();
     try {
       final decoded = jsonDecode(raw);
@@ -159,8 +161,6 @@ class RecurringLogPreferenceStore {
     return RecurringLogPreferences();
   }
 
-  Future<void> save(RecurringLogPreferences preferences) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_prefsKey, jsonEncode(preferences.toJson()));
-  }
+  Future<void> save(RecurringLogPreferences preferences) =>
+      _store.writeString(_prefsKey, jsonEncode(preferences.toJson()));
 }

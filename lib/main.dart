@@ -21,6 +21,7 @@ import 'services/ai_removal_cleanup.dart';
 import 'services/onboarding_service.dart';
 import 'services/reminder_coordinator.dart';
 import 'services/reminder_service.dart';
+import 'services/temp_artifact_cleanup.dart';
 import 'widgets/crisp_toast.dart';
 import 'widgets/security_gate.dart';
 import 'widgets/onboarding_wizard.dart';
@@ -263,6 +264,8 @@ Future<void> main() async {
     await ReminderService().initialize();
     final preferencesRepository = NotificationPreferencesRepository();
     await preferencesRepository.ensureDefaults();
+    // Sweep export/sync temp artifacts an interrupted run may have left.
+    unawaited(TempArtifactCleanup.run());
     // One-time sweep of leftovers from the removed in-app AI features
     // (provider keys, ai.* preferences, model files, vector index).
     unawaited(AiRemovalCleanupService().runIfNeeded());
