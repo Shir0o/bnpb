@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.27.2](https://github.com/Shir0o/bnpb/compare/v1.27.1...v1.27.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **privacy:** encrypt metadata, purge temp files, harden export and passcode crypto ([#421](https://github.com/Shir0o/bnpb/issues/421)) ([#431](https://github.com/Shir0o/bnpb/issues/431)) ([16b1433](https://github.com/Shir0o/bnpb/commit/16b1433b90d5c1c311de16c87e978f97e90d267b))
+
 ## [1.27.1](https://github.com/Shir0o/bnpb/compare/v1.27.0...v1.27.1) (2026-12-17)
 
 
