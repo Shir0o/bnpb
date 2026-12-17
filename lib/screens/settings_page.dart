@@ -1238,26 +1238,37 @@ class _SettingsPageState extends State<SettingsPage>
     final controller = TextEditingController();
     final result = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Set Passcode'),
-        content: TextField(
-          controller: controller,
-          obscureText: true,
-          keyboardType: TextInputType.number,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('Save'),
-          ),
-        ],
+      builder: (context) => ValueListenableBuilder<TextEditingValue>(
+        valueListenable: controller,
+        builder: (context, value, _) {
+          final valid = SecurityService.isValidPasscode(value.text);
+          return AlertDialog(
+            title: const Text('Set Passcode'),
+            content: TextField(
+              controller: controller,
+              obscureText: true,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                hintText: '${SecurityService.minPasscodeLength}+ digits',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: valid
+                    ? () => Navigator.pop(context, controller.text)
+                    : null,
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
       ),
     );
-    if (result != null && result.length >= 4) {
+    if (result != null && SecurityService.isValidPasscode(result)) {
       await _securityService.setPasscode(result);
       await _loadSecurityState();
     }

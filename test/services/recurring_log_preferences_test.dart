@@ -1,7 +1,12 @@
+import 'dart:convert';
+
 import 'package:bnpb/models/recurring_log_pattern.dart';
 import 'package:bnpb/services/recurring_log_preferences.dart';
+import 'package:bnpb/services/secure_app_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../repositories/mock_db_helper.dart';
 
 void main() {
   setUp(() {
@@ -34,8 +39,11 @@ void main() {
     expect(cadence.weekdays, hasLength(6));
   });
 
-  test('stores and loads preferences using SharedPreferences', () async {
-    final store = RecurringLogPreferenceStore();
+  test('stores and loads preferences in encrypted app state', () async {
+    final db = MockDBHelper();
+    final store = RecurringLogPreferenceStore(
+      store: SecureAppStateStore(dbHelper: db),
+    );
     final preferences = RecurringLogPreferences().withPreference(
       'contact@@workout@@in person',
       const RecurringLogPreference(confirmed: true),
@@ -48,6 +56,32 @@ void main() {
       loaded.preferenceFor('contact@@workout@@in person').confirmed,
       isTrue,
     );
+    expect(db.appState.containsKey('recurring_log.preferences'), isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('recurring_log.preferences'), isFalse);
+  });
+
+  test('migrates legacy preference metadata out of SharedPreferences',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'recurring_log.preferences': jsonEncode({
+        'contact@@workout@@in person': {'confirmed': true},
+      }),
+    });
+    final db = MockDBHelper();
+    final store = RecurringLogPreferenceStore(
+      store: SecureAppStateStore(dbHelper: db),
+    );
+
+    final loaded = await store.load();
+
+    expect(
+      loaded.preferenceFor('contact@@workout@@in person').confirmed,
+      isTrue,
+    );
+    expect(db.appState.containsKey('recurring_log.preferences'), isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('recurring_log.preferences'), isFalse);
   });
 
   test('round-trips combined-pattern preferences through JSON', () {

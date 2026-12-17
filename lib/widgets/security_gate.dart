@@ -68,6 +68,13 @@ class _SecurityGateState extends State<SecurityGate> {
   }
 
   Future<void> _unlockWithPasscode(String value) async {
+    final remaining = await _securityService.passcodeLockoutRemaining();
+    if (remaining > Duration.zero) {
+      setState(() {
+        _error = 'Too many attempts. Try again in ${remaining.inSeconds + 1}s.';
+      });
+      return;
+    }
     final success = await _securityService.verifyPasscode(value);
     if (success) {
       setState(() {
@@ -77,8 +84,11 @@ class _SecurityGateState extends State<SecurityGate> {
       return;
     }
 
+    final lockout = await _securityService.passcodeLockoutRemaining();
     setState(() {
-      _error = 'Incorrect passcode. Please try again.';
+      _error = lockout > Duration.zero
+          ? 'Too many attempts. Try again in ${lockout.inSeconds + 1}s.'
+          : 'Incorrect passcode. Please try again.';
     });
   }
 

@@ -27,6 +27,9 @@ class _FakePathProvider extends PathProviderPlatform
 
   @override
   Future<String?> getApplicationDocumentsPath() async => p.join(root, 'docs');
+
+  @override
+  Future<String?> getTemporaryPath() async => p.join(root, 'temp');
 }
 
 void main() {
@@ -43,7 +46,7 @@ void main() {
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('purge_test');
-    for (final dir in ['support', 'docs', 'databases', 'sync']) {
+    for (final dir in ['support', 'docs', 'databases', 'sync', 'temp']) {
       await Directory(p.join(root.path, dir)).create();
     }
     syncDir = Directory(p.join(root.path, 'sync'));
@@ -61,6 +64,8 @@ void main() {
       'sync_key_v2': testSyncKey().toStorage(),
       'sync_keyring_v2': jsonEncode([testSyncKey(2).toStorage()]),
       'sync_passphrase': 'an earlier sync passphrase',
+      'lock_passcode_failures': '3',
+      'lock_passcode_lockout_until': '2099-01-01T00:00:00.000Z',
     };
     FlutterSecureStorage.setMockInitialValues(secure);
     SharedPreferences.setMockInitialValues({
@@ -93,6 +98,8 @@ void main() {
     expect(secure.containsKey('sync_key_v2'), isFalse);
     expect(secure.containsKey('sync_keyring_v2'), isFalse);
     expect(secure.containsKey('sync_passphrase'), isFalse);
+    expect(secure.containsKey('lock_passcode_failures'), isFalse);
+    expect(secure.containsKey('lock_passcode_lockout_until'), isFalse);
     final left = syncDir.listSync().map((f) => p.basename(f.path)).toSet();
     expect(left.intersection(doomed.toSet()), isEmpty);
     // The shared key file is wrapped and other devices still use it; files
@@ -109,6 +116,43 @@ void main() {
     ]) {
       expect(prefs.containsKey(key), isFalse, reason: key);
     }
+  });
+
+  test('purge clears leftover preference metadata and temp artifacts',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'app_font_size': '15.0',
+      'app_theme_mode': '1',
+      'recurring_log.preferences': '{"a":{}}',
+      'review.stageSuggestions.dismissed': '["c1:Second contact"]',
+      'analytics.insights.dismissed': '["i1"]',
+      'google_drive_sync_cursor_user': '2026-01-01T00:00:00.000Z',
+    });
+    final tempDir = Directory(p.join(root.path, 'temp'));
+    final exportDir = Directory(p.join(tempDir.path, 'bnpb_export_1_ab'));
+    await exportDir.create(recursive: true);
+    await File(p.join(exportDir.path, 'contacts_export.csv'))
+        .writeAsString('Alice');
+    await File(p.join(tempDir.path, 'contacts_export_legacy.csv'))
+        .writeAsString('Alice');
+    final syncTemp = Directory(p.join(tempDir.path, 'google_sync'));
+    await syncTemp.create();
+    await File(p.join(syncTemp.path, 'a_1_data.json')).writeAsString('Alice');
+    final unrelated = File(p.join(tempDir.path, 'unrelated.txt'));
+    await unrelated.writeAsString('keep');
+
+    final complete = await SecurityService().secureDeleteAllData();
+
+    expect(complete, isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getKeys(), isEmpty);
+    expect(await exportDir.exists(), isFalse);
+    expect(
+      await File(p.join(tempDir.path, 'contacts_export_legacy.csv')).exists(),
+      isFalse,
+    );
+    expect(await syncTemp.exists(), isFalse);
+    expect(await unrelated.exists(), isTrue);
   });
 
   test('purge also drops the sync key and state held in memory', () async {

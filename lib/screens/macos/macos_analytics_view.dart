@@ -3,11 +3,11 @@ import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../main.dart' show CrispColorScheme;
 import '../../repositories/analytics_repository.dart';
 import '../../repositories/relationship_insights_repository.dart';
+import '../../services/secure_app_state.dart';
 
 enum _Range { last30, last90, last365, all }
 
@@ -25,8 +25,6 @@ extension on _Range {
     }
   }
 }
-
-const String _dismissedInsightsPrefKey = 'analytics.insights.dismissed';
 
 /// Desktop "Analytics" section: a full-width dashboard grid, ported from the
 /// mobile `AnalyticsPage`'s repositories/chart logic.
@@ -48,6 +46,7 @@ class _MacOSAnalyticsViewState extends State<MacOSAnalyticsView> {
   Set<String> _dismissedInsightIds = const {};
   bool _isLoading = true;
   _Range _range = _Range.last30;
+  static const AnalyticsInsightStore _insightStore = AnalyticsInsightStore();
 
   @override
   void initState() {
@@ -76,11 +75,7 @@ class _MacOSAnalyticsViewState extends State<MacOSAnalyticsView> {
       final results = await Future.wait([
         _repository.buildSummary(rangeStart: start, rangeEnd: now),
         _insightsRepository.buildInsights(),
-        SharedPreferences.getInstance().then(
-          (prefs) =>
-              prefs.getStringList(_dismissedInsightsPrefKey)?.toSet() ??
-              <String>{},
-        ),
+        _insightStore.loadDismissed(),
       ]);
       if (!mounted) return;
       setState(() {
@@ -102,8 +97,7 @@ class _MacOSAnalyticsViewState extends State<MacOSAnalyticsView> {
   Future<void> _dismissInsight(String id) async {
     final updated = {..._dismissedInsightIds, id};
     setState(() => _dismissedInsightIds = updated);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_dismissedInsightsPrefKey, updated.toList());
+    await _insightStore.saveDismissed(updated);
   }
 
   double _resolveValue(int minutes, int interactions) =>

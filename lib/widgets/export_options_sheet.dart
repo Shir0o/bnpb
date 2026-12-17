@@ -121,8 +121,9 @@ class _ExportOptionsSheetState extends State<ExportOptionsSheet> {
       _error = null;
     });
 
+    File? file;
     try {
-      final file = await generator(_selectedFields.toList());
+      file = await generator(_selectedFields.toList());
       await _shareFile(file, description);
       if (mounted) {
         Navigator.of(context).pop(successMessage);
@@ -132,6 +133,22 @@ class _ExportOptionsSheetState extends State<ExportOptionsSheet> {
         _isExporting = false;
         _error = 'Failed to export: $error';
       });
+    } finally {
+      await _deleteExportFile(file);
+    }
+  }
+
+  Future<void> _deleteExportFile(File? file) async {
+    if (file == null) return;
+    try {
+      final parent = file.parent;
+      if (await parent.exists()) {
+        await parent.delete(recursive: true);
+      } else if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {
+      // Best effort: startup and purge sweeps remove any leftovers.
     }
   }
 
@@ -219,8 +236,8 @@ class _ExportOptionsSheetState extends State<ExportOptionsSheet> {
                               labelText: 'Encrypted archive passphrase',
                               hintText: 'Use a phrase you can remember',
                               helperText:
-                                  'Required to bundle selected fields into an '
-                                  'AES-secured ZIP.',
+                                  'Required to encrypt the selected export '
+                                  '(AES-256-GCM).',
                               helperMaxLines: 2,
                             ),
                           ),

@@ -15,7 +15,9 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 import '../constants/storage.dart';
 import '../db/db_helper.dart';
 import 'ai_removal_cleanup.dart';
+import 'pbkdf2.dart';
 import 'sync_crypto.dart';
+import 'temp_artifact_cleanup.dart';
 
 /// Coordinates secure storage, biometric authentication, and data purging.
 class SecurityService {
@@ -41,6 +43,18 @@ class SecurityService {
   static const _passwordHashKey = 'lock_password_hash';
   static const _passwordSaltKey = 'lock_password_salt';
   static const _biometricToggleKey = 'lock_biometric_enabled';
+  static const _passcodeFailuresKey = 'lock_passcode_failures';
+  static const _passcodeLockoutUntilKey = 'lock_passcode_lockout_until';
+
+  /// Minimum passcode length enforced when setting a passcode.
+  static const int minPasscodeLength = 6;
+
+  static const String _passcodeHashPrefix = 'pbkdf2-sha256';
+  static const int _passcodeIterations = 120000;
+  static const int _passcodeSaltLength = 16;
+  static const int _lockoutThreshold = 3;
+  static const Duration _baseLockout = Duration(seconds: 30);
+  static const Duration _maxLockout = Duration(minutes: 5);
   // Format-v1 sync passphrase (only read now, to upgrade to the sync key).
   static const _syncPassphraseKey = 'sync_passphrase';
   // The shared sync key {keyId, DEK}. The passphrase is never stored.
@@ -48,16 +62,6 @@ class SecurityService {
   // Earlier sync keys this device used, kept read-only so files written
   // under them stay readable after the folder's key changes.
   static const _syncKeyringKey = 'sync_keyring_v2';
-
-  /// Sync preferences a purge removes (cursors are removed by prefix).
-  static const syncPrefsToPurge = [
-    'sync_encryption_key_id',
-    'sync_encryption_key_since',
-    'sync_encryption_marker',
-    'sync_skipped_files',
-    'sync_directory_path',
-    'sync_type',
-  ];
 
   static final List<void Function()> _purgeListeners = [];
 
@@ -149,35 +153,151 @@ class SecurityService {
     return hash != null && hash.isNotEmpty;
   }
 
+  /// Whether [passcode] meets the minimum length policy.
+  static bool isValidPasscode(String passcode) =>
+      passcode.length >= minPasscodeLength;
+
   /// Enables or disables the passcode lock. Passing `null` clears the lock.
   Future<void> setPasscode(String? passcode) async {
     if (passcode == null || passcode.isEmpty) {
       await _secureStorage.delete(key: _passwordHashKey);
       await _secureStorage.delete(key: _passwordSaltKey);
       await _secureStorage.delete(key: _biometricToggleKey);
+      await _clearPasscodeFailures();
       return;
     }
 
+    if (!isValidPasscode(passcode)) {
+      throw ArgumentError.value(
+        passcode.length,
+        'passcode',
+        'Passcode must be at least $minPasscodeLength characters',
+      );
+    }
+
     final salt = _generateSalt();
-    final hash = _hashPasscode(passcode, salt);
-    await _secureStorage.write(
-      key: _passwordSaltKey,
-      value: base64Encode(salt),
-    );
+    final hash = _encodePbkdf2Passcode(passcode, salt);
     await _secureStorage.write(key: _passwordHashKey, value: hash);
+    // New hashes embed their salt; drop any legacy standalone salt.
+    await _secureStorage.delete(key: _passwordSaltKey);
+    await _clearPasscodeFailures();
   }
 
   /// Validates the supplied passcode against stored credentials.
+  ///
+  /// Repeated failures trigger an exponential lockout persisted in secure
+  /// storage. Legacy single-round hashes still verify and are upgraded to
+  /// PBKDF2-HMAC-SHA256 on success.
   Future<bool> verifyPasscode(String passcode) async {
     final storedHash = await _secureStorage.read(key: _passwordHashKey);
-    final storedSalt = await _secureStorage.read(key: _passwordSaltKey);
-    if (storedHash == null || storedSalt == null) {
+    if (storedHash == null || storedHash.isEmpty) {
       return false;
     }
 
-    final salt = base64Decode(storedSalt);
-    final computed = _hashPasscode(passcode, salt);
-    return _secureEquals(computed.codeUnits, storedHash.codeUnits);
+    final now = DateTime.now().toUtc();
+    final lockoutUntil = await _readLockoutUntil();
+    if (lockoutUntil != null && now.isBefore(lockoutUntil)) return false;
+
+    final storedSalt = await _secureStorage.read(key: _passwordSaltKey);
+    final verified = _verifyPasscodeHash(passcode, storedHash, storedSalt);
+    if (!verified) {
+      await _recordFailedAttempt(now);
+      return false;
+    }
+
+    await _clearPasscodeFailures();
+    if (!storedHash.startsWith('$_passcodeHashPrefix\$')) {
+      final salt = _generateSalt();
+      await _secureStorage.write(
+        key: _passwordHashKey,
+        value: _encodePbkdf2Passcode(passcode, salt),
+      );
+      await _secureStorage.delete(key: _passwordSaltKey);
+    }
+    return true;
+  }
+
+  /// How long the passcode gate remains locked after repeated failures.
+  Future<Duration> passcodeLockoutRemaining() async {
+    final lockoutUntil = await _readLockoutUntil();
+    if (lockoutUntil == null) return Duration.zero;
+    final now = DateTime.now().toUtc();
+    return lockoutUntil.isAfter(now)
+        ? lockoutUntil.difference(now)
+        : Duration.zero;
+  }
+
+  bool _verifyPasscodeHash(
+    String passcode,
+    String storedHash,
+    String? storedLegacySalt,
+  ) {
+    if (storedHash.startsWith('$_passcodeHashPrefix\$')) {
+      final parts = storedHash.split(r'$');
+      if (parts.length != 4) return false;
+      final iterations = int.tryParse(parts[1]);
+      if (iterations == null ||
+          iterations < pbkdf2MinIterations ||
+          iterations > pbkdf2MaxIterations) {
+        return false;
+      }
+      try {
+        final salt = base64Decode(parts[2]);
+        final expected = base64Decode(parts[3]);
+        final actual = pbkdf2HmacSha256(passcode, salt, iterations);
+        return _secureEquals(actual, expected);
+      } catch (_) {
+        return false;
+      }
+    }
+    if (storedLegacySalt == null) return false;
+    try {
+      final salt = base64Decode(storedLegacySalt);
+      final computed = _encodeLegacyPasscode(passcode, salt);
+      return _secureEquals(utf8.encode(computed), utf8.encode(storedHash));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  String _encodePbkdf2Passcode(String passcode, List<int> salt) {
+    final derived = pbkdf2HmacSha256(passcode, salt, _passcodeIterations);
+    return '$_passcodeHashPrefix\$$_passcodeIterations\$'
+        '${base64Encode(salt)}\$${base64Encode(derived)}';
+  }
+
+  String _encodeLegacyPasscode(String passcode, List<int> salt) {
+    final input = <int>[...salt, ...utf8.encode(passcode)];
+    final hash = sha256.convert(input);
+    return base64Encode(hash.bytes);
+  }
+
+  Future<DateTime?> _readLockoutUntil() async {
+    final raw = await _secureStorage.read(key: _passcodeLockoutUntilKey);
+    return raw == null ? null : DateTime.tryParse(raw);
+  }
+
+  Future<int> _readFailedAttempts() async {
+    final raw = await _secureStorage.read(key: _passcodeFailuresKey);
+    return int.tryParse(raw ?? '') ?? 0;
+  }
+
+  Future<void> _recordFailedAttempt(DateTime now) async {
+    final failures = await _readFailedAttempts() + 1;
+    await _secureStorage.write(key: _passcodeFailuresKey, value: '$failures');
+    if (failures < _lockoutThreshold) return;
+    final exponent = (failures - _lockoutThreshold).clamp(0, 8);
+    var delay = _baseLockout * (1 << exponent);
+    if (delay > _maxLockout) delay = _maxLockout;
+    await _secureStorage.write(
+      key: _passcodeLockoutUntilKey,
+      value: now.add(delay).toIso8601String(),
+    );
+  }
+
+  Future<void> _clearPasscodeFailures() async {
+    await _secureStorage.delete(key: _passcodeFailuresKey);
+    await _secureStorage.delete(key: _passcodeLockoutUntilKey);
   }
 
   /// Whether a shared sync passphrase has been configured.
@@ -313,6 +433,8 @@ class SecurityService {
     await _secureStorage.delete(key: _passwordHashKey);
     await _secureStorage.delete(key: _passwordSaltKey);
     await _secureStorage.delete(key: _biometricToggleKey);
+    await _secureStorage.delete(key: _passcodeFailuresKey);
+    await _secureStorage.delete(key: _passcodeLockoutUntilKey);
     await _secureStorage.delete(key: _mcpBearerTokenKey);
     await _secureStorage.delete(key: _syncPassphraseKey);
     await _secureStorage.delete(key: _syncKeyV2Key);
@@ -374,15 +496,11 @@ class SecurityService {
         );
       }
     }
-    final syncPrefKeys = prefs
-        .getKeys()
-        .where((key) => key.startsWith('google_drive_sync_cursor_'))
-        .toList();
-    for (final key in syncPrefKeys) {
-      await prefs.remove(key);
-    }
-    for (final key in syncPrefsToPurge) {
-      await prefs.remove(key);
+    final keysToRemove = prefs.getKeys().toList();
+    for (final key in keysToRemove) {
+      if (!await prefs.remove(key)) {
+        complete = false;
+      }
     }
 
     // 5. Remove every remaining in-app AI artifact (model files, semantic
@@ -391,6 +509,11 @@ class SecurityService {
     // after a purge is the user's explicit intent.
     final aiCleanupComplete = await AiRemovalCleanupService().purge();
     if (!aiCleanupComplete) {
+      complete = false;
+    }
+
+    final tempCleanupComplete = await TempArtifactCleanup.run();
+    if (!tempCleanupComplete) {
       complete = false;
     }
 
@@ -423,14 +546,10 @@ class SecurityService {
 
   List<int> _generateSalt() {
     final random = Random.secure();
-    return List<int>.generate(32, (_) => random.nextInt(256));
-  }
-
-  String _hashPasscode(String passcode, List<int> salt) {
-    final passcodeBytes = utf8.encode(passcode);
-    final input = <int>[...salt, ...passcodeBytes];
-    final hash = sha256.convert(input);
-    return base64Encode(hash.bytes);
+    return List<int>.generate(
+      _passcodeSaltLength,
+      (_) => random.nextInt(256),
+    );
   }
 
   /// Overwrites [file] with zeros, then deletes it.

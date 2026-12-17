@@ -1,9 +1,8 @@
-import 'package:shared_preferences/shared_preferences.dart';
-
 import '../db/db_helper.dart';
 import '../models/contact.dart';
 import '../models/contact_stage.dart';
 import 'contact_service.dart';
+import 'secure_app_state.dart';
 
 /// A suggested, unconfirmed stage change surfaced on the Review screen.
 /// Nothing counts toward the review's movement story until it is confirmed.
@@ -35,17 +34,23 @@ class StageSuggestion {
 /// Inference is deliberately modest: activity can only justify advancing up to
 /// "Regular contact". Group/Church/Laboring are set manually on a contact.
 class ContactStageService {
+  ContactStageService({SecureAppStateStore? stateStore})
+      : _stateStore = stateStore ?? SecureAppStateStore();
+
   static const String _dismissedPrefKey = 'review.stageSuggestions.dismissed';
 
+  final SecureAppStateStore _stateStore;
+
   DBHelper get _dbHelper => DBHelper();
+
+  Future<Set<String>> _loadDismissed() async =>
+      (await _stateStore.readStringList(_dismissedPrefKey)).toSet();
 
   Future<List<StageSuggestion>> buildSuggestions(
     List<Contact> contacts, {
     DateTime? now,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final dismissed =
-        prefs.getStringList(_dismissedPrefKey)?.toSet() ?? <String>{};
+    final dismissed = await _loadDismissed();
     final reference = now ?? DateTime.now();
     final suggestions = <StageSuggestion>[];
 
@@ -126,11 +131,13 @@ class ContactStageService {
   }
 
   Future<void> _dismiss(String contactId, String targetStage) async {
-    final prefs = await SharedPreferences.getInstance();
     final key = '$contactId:$targetStage';
-    final current = prefs.getStringList(_dismissedPrefKey) ?? [];
+    final current = await _loadDismissed();
     if (!current.contains(key)) {
-      await prefs.setStringList(_dismissedPrefKey, [...current, key]);
+      await _stateStore.writeStringList(
+        _dismissedPrefKey,
+        [...current, key],
+      );
     }
   }
 }

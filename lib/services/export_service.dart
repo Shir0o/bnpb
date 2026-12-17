@@ -1,11 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:math';
 
 import 'package:archive/archive.dart';
-import 'package:crypto/crypto.dart';
 import 'package:csv/csv.dart';
-import 'package:encrypt/encrypt.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -15,8 +13,10 @@ import 'package:pdf/widgets.dart' as pw;
 import '../models/contact.dart';
 import '../models/prayer_list.dart';
 import '../models/prayer_request.dart';
+import 'passphrase_crypto.dart';
 import 'sync_coordinator.dart';
 import '../db/db_helper.dart';
+import 'temp_artifact_cleanup.dart';
 
 /// Supported export field identifiers.
 class ExportField {
@@ -72,10 +72,11 @@ class ExportService {
 
   /// Generates a CSV file for the selected contacts and fields.
   Future<File> exportCsv(List<Contact> contacts, List<String> fieldIds) async {
+    final activeContacts = contacts.where((c) => c.deletedAt == null);
     final rows = <List<String>>[];
     rows.add(fieldIds.map(_labelForField).toList());
 
-    for (final contact in contacts) {
+    for (final contact in activeContacts) {
       rows.add(
         fieldIds.map((field) => _stringValueForField(contact, field)).toList(),
       );
@@ -92,6 +93,7 @@ class ExportService {
     final pdf = pw.Document();
     final headers = fieldIds.map(_labelForField).toList();
     final data = contacts
+        .where((c) => c.deletedAt == null)
         .map(
           (contact) => fieldIds
               .map((field) => _stringValueForField(contact, field))
@@ -160,15 +162,7 @@ class ExportService {
       ..addFile(ArchiveFile('contacts.json', jsonBytes.length, jsonBytes));
     final zippedBytes = ZipEncoder().encode(archive);
 
-    final key = _deriveKey(passphrase);
-    final iv = IV.fromSecureRandom(16);
-    final encrypter = Encrypter(AES(key, mode: AESMode.cbc));
-    final encrypted = encrypter.encryptBytes(zippedBytes, iv: iv);
-
-    final wrapped = jsonEncode({
-      'iv': base64Encode(iv.bytes),
-      'ciphertext': base64Encode(encrypted.bytes),
-    });
+    final wrapped = PassphraseCrypto.encrypt(zippedBytes, passphrase);
 
     final file = await _createTempFile('contacts_export', 'enc');
     await file.writeAsString(wrapped);
@@ -177,8 +171,16 @@ class ExportService {
 
   Future<File> _createTempFile(String prefix, String extension) async {
     final directory = await getTemporaryDirectory();
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final path = p.join(directory.path, '${prefix}_$timestamp.$extension');
+    final timestamp = DateTime.now().microsecondsSinceEpoch;
+    final nonce = Random.secure().nextInt(1 << 32).toRadixString(16);
+    final operationDir = Directory(
+      p.join(
+        directory.path,
+        '${TempArtifactCleanup.exportDirPrefix}${timestamp}_$nonce',
+      ),
+    );
+    await operationDir.create(recursive: true);
+    final path = p.join(operationDir.path, '${prefix}_$timestamp.$extension');
     return File(path);
   }
 
@@ -204,13 +206,39 @@ class ExportService {
     return '';
   }
 
+  Map<String, dynamic> _contactJsonForFields(
+    Contact contact,
+    List<String> fieldIds,
+  ) {
+    final map = <String, dynamic>{'id': contact.id};
+    for (final id in fieldIds) {
+      switch (id) {
+        case 'firstName':
+          map['firstName'] = contact.firstName;
+        case 'lastName':
+          map['lastName'] = contact.lastName;
+        case 'nickname':
+          map['nickname'] = contact.nickname;
+        case 'location':
+          map['location'] = contact.location;
+        case 'firstMeetingNotes':
+          map['firstMeetingNotes'] = contact.firstMeetingNotes;
+        case 'notes':
+          map['notes'] = contact.notes;
+      }
+    }
+    return map;
+  }
+
   @visibleForTesting
   List<Map<String, dynamic>> buildExportPayload(
     List<Contact> contacts,
     List<String> fieldIds,
   ) {
-    // Ignore field selection for JSON/Archive export to ensure full data backup.
-    return contacts.map((contact) => contact.toJson()).toList();
+    return contacts
+        .where((contact) => contact.deletedAt == null)
+        .map((contact) => _contactJsonForFields(contact, fieldIds))
+        .toList();
   }
 
   /// Builds the export payload. If [prayerLists] is provided, returns a Map wrapper.
@@ -247,8 +275,10 @@ class ExportService {
     // Global mapping of local interaction ID to SyncID for prayer request resolution
     final globalInteractionMap = <int, String>{};
 
-    for (final contact in contacts) {
-      contactList.add(contact.toJson());
+    final activeContacts =
+        contacts.where((contact) => contact.deletedAt == null).toList();
+    for (final contact in activeContacts) {
+      contactList.add(_contactJsonForFields(contact, fieldIds));
 
       for (final interaction in contact.interactions) {
         if (interaction.id != null) {
@@ -272,13 +302,11 @@ class ExportService {
     // contact.prayerRequests. Read the flat prayer table too; the contact
     // lists stay as a fallback for callers without a database.
     final allPrayers = <PrayerRequest>[
-      for (final contact in contacts) ...contact.prayerRequests,
+      for (final contact in activeContacts) ...contact.prayerRequests,
     ];
     if (readDatabase) {
       allPrayers.addAll(
-        await DBHelper().prayerRequestDao.getPrayerRequests(
-              includeDeleted: true,
-            ),
+        await DBHelper().prayerRequestDao.getPrayerRequests(),
       );
     }
     for (final prayer in allPrayers) {
@@ -326,10 +354,5 @@ class ExportService {
         return map;
       }).toList(),
     };
-  }
-
-  Key _deriveKey(String passphrase) {
-    final digest = sha256.convert(utf8.encode(passphrase));
-    return Key(Uint8List.fromList(digest.bytes.sublist(0, 32)));
   }
 }

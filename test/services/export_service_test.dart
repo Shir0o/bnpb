@@ -1,23 +1,44 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bnpb/models/contact.dart';
 import 'package:bnpb/models/interaction.dart';
 import 'package:bnpb/models/prayer_list.dart';
 import 'package:bnpb/models/prayer_request.dart';
 import 'package:bnpb/services/export_service.dart';
+import 'package:bnpb/services/passphrase_crypto.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _FakePathProvider extends PathProviderPlatform
+    with MockPlatformInterfaceMixin {
+  _FakePathProvider(this.tempPath);
+  final String tempPath;
+
+  @override
+  Future<String?> getTemporaryPath() async => tempPath;
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
 
   group('ExportService', () {
-    test('buildExportPayload constructs correct JSON structure', () {
+    test('buildExportPayload honors the selected fields', () {
       final contacts = [
         Contact(
           id: 'c1',
           firstName: 'Alice',
           lastName: 'Smith',
+          nickname: 'Ali',
+          notes: 'private',
           interactions: [],
         ),
       ];
@@ -30,11 +51,34 @@ void main() {
       final item = payload.first;
       expect(item['firstName'], 'Alice');
       expect(item['lastName'], 'Smith');
-      expect(item.containsKey('nickname'), true); // Always included now
-      expect(item['id'], 'c1'); // Always included
+      expect(item['id'], 'c1');
+      expect(item.containsKey('nickname'), isFalse);
+      expect(item.containsKey('notes'), isFalse);
+      expect(item.containsKey('email'), isFalse);
     });
 
-    test('export payload contains interactions with attachment maps', () {
+    test('buildExportPayload excludes soft-deleted contacts', () {
+      final contacts = [
+        Contact(
+          id: 'active',
+          firstName: 'Alice',
+          deletedAt: null,
+        ),
+        Contact(
+          id: 'deleted',
+          firstName: 'Deleted',
+          deletedAt: DateTime.utc(2024, 1, 1),
+        ),
+      ];
+
+      final payload =
+          ExportService().buildExportPayload(contacts, ['firstName']);
+
+      expect(payload, hasLength(1));
+      expect(payload.single['id'], 'active');
+    });
+
+    test('export payload contains interactions with attachment maps', () async {
       final interaction = Interaction(
         id: 1,
         occurredAt: DateTime.utc(2024, 1, 1),
@@ -61,18 +105,21 @@ void main() {
         interactions: [interaction],
       );
 
-      final payload = ExportService().buildExportPayload(
+      final payload =
+          await ExportService(readDatabase: false).buildFullExportPayload(
         [contact],
         const ['firstName', 'lastName'],
+        prayerLists: const [],
       );
 
-      expect(payload, hasLength(1));
-      final contactJson = payload.first;
+      expect(payload['contacts'], hasLength(1));
+      final contactJson =
+          (payload['contacts'] as List).single as Map<String, dynamic>;
       expect(contactJson['firstName'], 'Ada');
       expect(contactJson['lastName'], 'Lovelace');
-      expect(contactJson['interactions'], isA<List>());
+      expect(contactJson.containsKey('interactions'), isFalse);
 
-      final interactions = contactJson['interactions'] as List<dynamic>;
+      final interactions = payload['interactions'] as List<dynamic>;
       expect(interactions, hasLength(1));
 
       final interactionJson = interactions.first as Map<String, dynamic>;
@@ -221,6 +268,87 @@ void main() {
         expect(listJson['id'], 'l1');
         expect(listJson['name'], 'Morning Prayer');
         expect(listJson['contactIds'], ['c1']);
+      });
+
+      test('filters contact fields and excludes deleted contacts', () async {
+        final contact = Contact(
+          id: 'c1',
+          firstName: 'Alice',
+          lastName: 'Smith',
+          nickname: 'Ali',
+          notes: 'private',
+        );
+        final deleted = Contact(
+          id: 'c2',
+          firstName: 'Gone',
+          deletedAt: DateTime.utc(2024, 1, 1),
+        );
+
+        final payload = await ExportService(
+          readDatabase: false,
+        ).buildFullExportPayload(
+          [contact, deleted],
+          ['firstName'],
+          prayerLists: const [],
+        );
+
+        final contacts = payload['contacts'] as List;
+        expect(contacts, hasLength(1));
+        final map = contacts.single as Map<String, dynamic>;
+        expect(map['firstName'], 'Alice');
+        expect(map['id'], 'c1');
+        expect(map.containsKey('lastName'), isFalse);
+        expect(map.containsKey('nickname'), isFalse);
+        expect(map.containsKey('notes'), isFalse);
+      });
+
+      test('encrypted archive honors fields and decrypts with the passphrase',
+          () async {
+        final tempRoot =
+            await Directory.systemTemp.createTemp('bnpb_export_test');
+        addTearDown(() => tempRoot.delete(recursive: true));
+        PathProviderPlatform.instance = _FakePathProvider(tempRoot.path);
+        final contact = Contact(
+          id: 'c1',
+          firstName: 'Alice',
+          lastName: 'Smith',
+          nickname: 'Ali',
+          notes: 'private',
+        );
+
+        final file =
+            await ExportService(readDatabase: false).exportEncryptedArchive(
+          [contact],
+          ['firstName'],
+          'correct horse',
+          prayerLists: const [],
+        );
+        addTearDown(() async {
+          if (await file.parent.exists()) {
+            await file.parent.delete(recursive: true);
+          }
+        });
+
+        final envelope = await file.readAsString();
+        expect(envelope.contains('Alice'), isFalse);
+        expect(p.isWithin(tempRoot.path, file.path), isTrue);
+        expect(
+          p.basename(file.parent.path).startsWith('bnpb_export_'),
+          isTrue,
+        );
+
+        final zipped = PassphraseCrypto.decrypt(envelope, 'correct horse');
+        final archive = ZipDecoder().decodeBytes(zipped);
+        final jsonBytes =
+            archive.findFile('contacts.json')!.content as List<int>;
+        final payload =
+            jsonDecode(utf8.decode(jsonBytes)) as Map<String, dynamic>;
+        final contactJson =
+            (payload['contacts'] as List).single as Map<String, dynamic>;
+        expect(contactJson['firstName'], 'Alice');
+        expect(contactJson.containsKey('lastName'), isFalse);
+        expect(contactJson.containsKey('nickname'), isFalse);
+        expect(contactJson.containsKey('notes'), isFalse);
       });
     });
   });
