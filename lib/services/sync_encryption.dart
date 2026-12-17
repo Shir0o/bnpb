@@ -201,6 +201,12 @@ class SyncEncryptionService {
     return (valid: valid, damaged: damaged, newer: newer);
   }
 
+  /// This device's sync key, if it has one.
+  Future<SyncKey?> cachedKey() => _cachedKey();
+
+  /// A stored format-v1 passphrase, if any.
+  Future<String?> legacyPassphrase() => _legacyPassphrase();
+
   Future<SyncKey?> _cachedKey() async {
     try {
       return await _security.getSyncKey();
@@ -589,6 +595,48 @@ class SyncEncryptionService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(knownKeyIdPref, key.keyIdHex);
     return recoveryCode;
+  }
+
+  /// Replaces the recovery code of the folder's key with a new one and
+  /// returns it, to show once. Needs this device's key to match the folder.
+  Future<String> replaceRecoveryCode(SyncFolder folder) async {
+    final key = await _cachedKey();
+    final files = await readKeyFiles(folder);
+    if (key == null ||
+        files.isEmpty ||
+        !constantTimeEquals(files.first.$2.keyId, key.keyId)) {
+      throw const SyncKeyFileException(
+        "This device's sync key doesn't match the sync folder",
+      );
+    }
+    final same =
+        files.where((f) => constantTimeEquals(f.$2.keyId, key.keyId)).toList();
+    final current = same.last.$2;
+    final code = SyncRecoveryCode.generate();
+    final slot = await _wrap(
+      runCrypto,
+      key,
+      SyncKeySlotType.recovery,
+      code,
+      recoveryParams,
+      kdf,
+    );
+    final file = SyncKeyFile(
+      keyId: current.keyId,
+      createdAt: current.createdAt,
+      slots: [
+        ...current.slots.where((s) => s.type != SyncKeySlotType.recovery),
+        slot,
+      ],
+    );
+    final created = await folder.create(SyncKeyFile.fileName, file.encode());
+    for (final (entry, _) in same) {
+      if (entry.id == created.id) continue;
+      await folder.delete(entry);
+      _keyFileCache.remove(entry.id);
+    }
+    _keyFileCache.remove(created.id);
+    return SyncRecoveryCode.format(code);
   }
 
   /// Deletes every key file in [folder] (after the reverse migration).

@@ -28,7 +28,10 @@ void main() {
     'not the App Data Folder',
     'recovery code',
     'permanently deletes the old one',
-    'never the passphrase',
+    'never the new passphrase',
+    'new sync files from updated devices are encrypted',
+    'run "Encrypt existing sync files" to convert older ones',
+    'stays in the device key store until no sync file written with it is left',
     '.db_key',
     'soft-delete tombstones',
     'not pruned automatically',
@@ -44,6 +47,8 @@ void main() {
     'sync your encrypted database',
     'source code is not publicly available',
     'new sync files are encrypted with AES-256-CBC',
+    'every sync file is encrypted',
+    'never the passphrase.',
   ];
 
   for (final entry in policies.entries) {

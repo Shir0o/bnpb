@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/google_drive_service.dart';
 import '../services/security_service.dart';
 import '../services/sync_coordinator.dart';
 import '../services/sync_encryption.dart';
@@ -87,10 +90,11 @@ Future<bool> showSyncEncryptionFlow(BuildContext context) async {
     case SyncEncryptionStatus.keyFileMissing:
       return _keyFileMissing(context, service, state);
     case SyncEncryptionStatus.keyFileDamaged:
+      if (state.key != null) return _keyFileDamaged(context, service);
       CrispToast.show(
         context,
-        "The sync folder's key file is damaged. Restore a copy from another "
-        'device or backup, then try again.',
+        "The sync folder's key file is damaged. Restore it from a device "
+        'that has the sync key, then try again.',
       );
       return false;
     case SyncEncryptionStatus.needsNewerApp:
@@ -124,7 +128,7 @@ Future<bool> _turnOn(
       intro: [
         if (upgrading)
           'This device uses the earlier sync passphrase. The new encryption '
-              'protects every sync file with one key, unlocked by your '
+              'protects sync files with one random key, unlocked by your '
               'passphrase once per device.',
         'Sync files are encrypted (AES-256-GCM) with a random key that only '
             'your passphrase or recovery code can unlock.',
@@ -137,16 +141,37 @@ Future<bool> _turnOn(
   );
   if (input == null || !context.mounted) return false;
 
-  final SyncEnableResult result;
+  Future<SyncEnableResult> enable({bool allowUnknown = false}) => _withProgress(
+        context,
+        'Setting up encryption…',
+        (_) => service.enableEncryption(
+          input.passphrase,
+          createRecoveryCode: input.recoveryCode,
+          allowUnknownEncryptedFiles: allowUnknown,
+        ),
+      );
+  SyncEnableResult result;
   try {
-    result = await _withProgress(
-      context,
-      'Setting up encryption…',
-      (_) => service.enableEncryption(
-        input.passphrase,
-        createRecoveryCode: input.recoveryCode,
-      ),
-    );
+    try {
+      result = await enable();
+    } on SyncUnknownEncryptedFilesException catch (e) {
+      if (!context.mounted ||
+          !await _confirm(
+            context,
+            title: 'Encrypted files under another key',
+            body: 'The sync folder already has ${e.count} encrypted sync '
+                '${_files(e.count)} under a key this device doesn\'t have, '
+                'probably from an earlier time encryption was on. A new key '
+                "can't read ${e.count == 1 ? 'it' : 'them'}. If another "
+                'device still has that key, turn encryption on there '
+                'instead.',
+            action: 'Turn on anyway',
+          ) ||
+          !context.mounted) {
+        return false;
+      }
+      result = await enable(allowUnknown: true);
+    }
   } catch (e) {
     if (context.mounted) CrispToast.show(context, _message(e));
     return false;
@@ -180,23 +205,51 @@ Future<bool> _unlock(
     ),
   );
   if (input == null || !context.mounted) return false;
+  final SyncMigrationReport? report;
   try {
-    await _withProgress(
+    report = await _withProgress(
       context,
       'Unlocking…',
-      (_) => input.recoveryCode
-          ? service.unlockEncryption(recoveryCode: input.secret)
-          : service.unlockEncryption(passphrase: input.secret),
+      (status) {
+        void progress(int done, int total) =>
+            status.value = 'Re-encrypting: $done of $total files';
+        return input.recoveryCode
+            ? service.unlockEncryption(
+                recoveryCode: input.secret,
+                onProgress: progress,
+              )
+            : service.unlockEncryption(
+                passphrase: input.secret,
+                onProgress: progress,
+              );
+      },
     );
   } catch (e) {
     if (context.mounted) CrispToast.show(context, _message(e));
     return false;
   }
-  if (context.mounted) CrispToast.show(context, 'Sync encryption unlocked');
+  if (!context.mounted) return true;
+  if (report == null || report.complete) {
+    CrispToast.show(
+      context,
+      report == null || report.done == 0
+          ? 'Sync encryption unlocked'
+          : 'Sync encryption unlocked; ${report.done} ${_files(report.done)} '
+              "re-encrypted under the sync folder's key",
+    );
+  } else {
+    await _showReport(
+      context,
+      report,
+      "Some files written under this device's earlier key weren't "
+      're-encrypted. This device keeps that key to read them; run "Encrypt '
+      'existing sync files" later to retry.',
+    );
+  }
   return true;
 }
 
-enum _ManageAction { encrypt, changePassphrase, turnOff }
+enum _ManageAction { encrypt, changePassphrase, recoveryCode, turnOff }
 
 Future<bool> _manage(BuildContext context, SyncService service) async {
   final counts = await service.getSkippedFileCounts();
@@ -223,6 +276,12 @@ Future<bool> _manage(BuildContext context, SyncService service) async {
         ),
         _option(
           dialogContext,
+          _ManageAction.recoveryCode,
+          'New recovery code',
+          'Replaces the recovery code; the old one stops working',
+        ),
+        _option(
+          dialogContext,
           _ManageAction.turnOff,
           'Turn off encryption',
           'Converts sync files back to unencrypted files',
@@ -237,6 +296,8 @@ Future<bool> _manage(BuildContext context, SyncService service) async {
       return true;
     case _ManageAction.changePassphrase:
       return _changePassphrase(context, service, restoring: false);
+    case _ManageAction.recoveryCode:
+      return _newRecoveryCode(context, service);
     case _ManageAction.turnOff:
       return _turnOff(context, service);
   }
@@ -298,6 +359,61 @@ Future<bool> _changePassphrase(
   return true;
 }
 
+Future<bool> _newRecoveryCode(BuildContext context, SyncService service) async {
+  if (!await _confirmAppLock(context) || !context.mounted) return false;
+  final String code;
+  try {
+    code = await _withProgress(
+      context,
+      'Creating a recovery code…',
+      (_) => service.newRecoveryCode(),
+    );
+  } catch (e) {
+    if (context.mounted) CrispToast.show(context, _message(e));
+    return false;
+  }
+  if (context.mounted) await _showRecoveryCode(context, code);
+  return true;
+}
+
+Future<bool> _keyFileDamaged(BuildContext context, SyncService service) async {
+  final restore = await _confirm(
+    context,
+    title: "Sync key file can't be read",
+    body: "The sync folder's key file is damaged, so sync is paused. This "
+        'device still has the sync key: restore the key file from it, with a '
+        'passphrase you choose now.',
+    action: 'Restore key file',
+  );
+  if (!restore || !context.mounted) return false;
+  return _changePassphrase(context, service, restoring: true);
+}
+
+Future<bool> _confirm(
+  BuildContext context, {
+  required String title,
+  required String body,
+  required String action,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ==
+    true;
+
 Future<bool> _turnOff(BuildContext context, SyncService service) async {
   final confirmed = await showDialog<bool>(
     context: context,
@@ -336,18 +452,33 @@ Future<bool> _turnOff(BuildContext context, SyncService service) async {
     return false;
   }
   if (!context.mounted) return true;
-  if (report.complete) {
+  if (report.complete && !report.checkedOnly) {
     CrispToast.show(context, 'Sync encryption turned off');
   } else {
     await _showReport(
       context,
       report,
-      'Some files were not converted, so encryption is still on. Try again '
-      'later.',
+      _turnOffAdvice(report, 'Encryption is still on.'),
     );
   }
   return true;
 }
+
+String _turnOffAdvice(SyncMigrationReport report, String stillOn) => [
+      if (report.checkedOnly)
+        'Nothing was changed: these files have to be readable before '
+            'encryption can be turned off. $stillOn'
+      else if (report.done > 0)
+        '${report.done} ${_files(report.done)} are now unencrypted, but not '
+            'all of them could be converted. $stillOn Run "Encrypt existing '
+            'sync files" to encrypt them again, or try again later.'
+      else
+        '$stillOn Try again later.',
+      if (report.wrongKey > 0)
+        'Files under a different sync key were written by a device that '
+            'had another key. Unlock sync encryption on that device and '
+            'convert them there, or delete them from the sync folder.',
+    ].join('\n\n');
 
 Future<bool> _keyFileMissing(
   BuildContext context,
@@ -387,6 +518,7 @@ Future<bool> _keyFileMissing(
   if (choice == 'restore') {
     return _changePassphrase(context, service, restoring: true);
   }
+  if (!await _confirmAppLock(context) || !context.mounted) return false;
   final SyncMigrationReport? report;
   try {
     report = await _withProgress(
@@ -401,14 +533,13 @@ Future<bool> _keyFileMissing(
     return false;
   }
   if (!context.mounted) return true;
-  if (report == null || report.complete) {
+  if (report == null || (report.complete && !report.checkedOnly)) {
     CrispToast.show(context, 'Sync encryption is off on this device');
   } else {
     await _showReport(
       context,
       report,
-      'Some files were not converted, so this device keeps its key. Try '
-      'again later.',
+      _turnOffAdvice(report, 'This device keeps its key.'),
     );
   }
   return true;
@@ -448,8 +579,9 @@ Future<void> _offerMigration(
 Future<void> _runMigration(
   BuildContext context,
   SyncService service,
-  List<String> earlierPassphrases,
-) async {
+  List<String> earlierPassphrases, {
+  bool includeLaterFiles = false,
+}) async {
   final SyncMigrationReport report;
   try {
     report = await _withProgress(
@@ -457,6 +589,7 @@ Future<void> _runMigration(
       'Encrypting sync files…',
       (status) => service.encryptExistingFiles(
         earlierPassphrases: earlierPassphrases,
+        includeLaterFiles: includeLaterFiles,
         onProgress: (done, total) => status.value = '$done of $total files',
       ),
     );
@@ -474,6 +607,31 @@ Future<void> _runMigration(
     );
     return;
   }
+  if (report.laterFiles > 0) {
+    final devices = report.laterDeviceIds.map(_shortDeviceId).join(', ');
+    final include = await _confirm(
+      context,
+      title: 'Unencrypted files written later',
+      body: '${report.laterFiles} unencrypted sync '
+          '${_files(report.laterFiles)} ${report.laterFiles == 1 ? 'was' : 'were'} '
+          'written after encryption was turned on, by '
+          '${report.laterDeviceIds.length == 1 ? 'device' : 'devices'} '
+          '$devices. That is expected from a device that wasn\'t updated '
+          "yet. If you don't recognize ${report.laterDeviceIds.length == 1 ? 'it' : 'them'}, "
+          'leave the files alone: someone else may have written to the sync '
+          'folder.',
+      action: 'Encrypt them too',
+    );
+    if (!context.mounted) return;
+    if (include) {
+      return _runMigration(
+        context,
+        service,
+        earlierPassphrases,
+        includeLaterFiles: true,
+      );
+    }
+  }
   if (report.needsPassphrase > 0) {
     final earlier = await showDialog<String>(
       context: context,
@@ -484,8 +642,13 @@ Future<void> _runMigration(
             'convert them, or skip to leave them as they are.',
       ),
     );
-    if (earlier != null && earlier.isNotEmpty && context.mounted) {
-      return _runMigration(context, service, [earlier]);
+    if (earlier != null && earlier.trim().isNotEmpty && context.mounted) {
+      return _runMigration(
+        context,
+        service,
+        [earlier.trim()],
+        includeLaterFiles: includeLaterFiles,
+      );
     }
     return;
   }
@@ -493,6 +656,9 @@ Future<void> _runMigration(
     await _showReport(context, report, 'Run it again later to retry.');
   }
 }
+
+/// The start of a device id, enough to recognize it.
+String _shortDeviceId(String id) => id.length > 8 ? id.substring(0, 8) : id;
 
 Future<void> _showReport(
   BuildContext context,
@@ -505,8 +671,8 @@ Future<void> _showReport(
         title: const Text('Some sync files were not converted'),
         content: Text(
           [
-            'Converted: ${report.converted + report.alreadyDone} of '
-                '${report.total}.',
+            if (!report.checkedOnly)
+              'Converted: ${report.done} of ${report.total}.',
             if (report.unreadable > 0)
               "Couldn't read: ${report.unreadable} (left in place).",
             if (report.needsPassphrase > 0)
@@ -516,6 +682,12 @@ Future<void> _showReport(
             if (report.verifyFailed > 0)
               "Copy didn't check out: ${report.verifyFailed} (original kept).",
             if (report.errors > 0) 'Failed: ${report.errors}.',
+            if (report.cannotDelete > 0)
+              "Can't be deleted by BNPB: ${report.cannotDelete} (another "
+                  'account may own them; delete them in Google Drive).',
+            if (report.laterFiles > 0)
+              'Written after encryption was turned on, left as they are: '
+                  '${report.laterFiles}.',
             advice,
           ].join('\n'),
         ),
@@ -555,7 +727,16 @@ Future<void> _showRecoveryCode(BuildContext context, String code) =>
         ),
         actions: [
           TextButton(
-            onPressed: () => Clipboard.setData(ClipboardData(text: code)),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: code));
+              _clearClipboardLater(code);
+              if (dialogContext.mounted) {
+                CrispToast.show(
+                  dialogContext,
+                  'Copied. The clipboard is cleared in 60 seconds.',
+                );
+              }
+            },
             child: const Text('Copy'),
           ),
           FilledButton(
@@ -565,6 +746,18 @@ Future<void> _showRecoveryCode(BuildContext context, String code) =>
         ],
       ),
     );
+
+/// Clears the clipboard after a minute if it still holds [secret].
+void _clearClipboardLater(String secret) {
+  Timer(const Duration(seconds: 60), () async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (data?.text == secret) {
+        await Clipboard.setData(const ClipboardData(text: ''));
+      }
+    } catch (_) {}
+  });
+}
 
 /// Asks for the app lock (biometrics or passcode) when one is set.
 Future<bool> _confirmAppLock(BuildContext context) async {
@@ -636,6 +829,8 @@ Future<T> _withProgress<T>(
 String _message(Object error) => switch (error) {
       SyncKeyFileException(:final message) => message,
       SyncConfigurationException(:final message) => message,
+      SyncMigrationAborted(:final message) => message,
+      DriveDeleteDeniedException() => error.toString(),
       _ => 'Something went wrong: $error',
     };
 
