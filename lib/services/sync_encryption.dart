@@ -207,6 +207,13 @@ class SyncEncryptionService {
   /// A stored format-v1 passphrase, if any.
   Future<String?> legacyPassphrase() => _legacyPassphrase();
 
+  /// When this device started using its current sync key, if recorded.
+  Future<DateTime?> keySince() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(keySincePref);
+    return raw == null ? null : DateTime.tryParse(raw);
+  }
+
   Future<SyncKey?> _cachedKey() async {
     try {
       return await _security.getSyncKey();

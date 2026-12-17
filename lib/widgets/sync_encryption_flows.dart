@@ -51,14 +51,17 @@ String _files(int n) => n == 1 ? 'file' : 'files';
 
 /// Opens the sync-encryption flow that fits this device's state. Returns
 /// true if anything changed.
-Future<bool> showSyncEncryptionFlow(BuildContext context) async {
-  final service = SyncService();
+Future<bool> showSyncEncryptionFlow(
+  BuildContext context, {
+  @visibleForTesting SyncService? service,
+}) async {
+  final syncService = service ?? SyncService();
   final SyncEncryptionState? state;
   try {
     state = await _withProgress(
       context,
       'Checking the sync folder…',
-      (_) => service.refreshEncryptionState(),
+      (_) => syncService.refreshEncryptionState(),
     );
   } catch (e) {
     if (context.mounted) {
@@ -79,18 +82,18 @@ Future<bool> showSyncEncryptionFlow(BuildContext context) async {
     case SyncEncryptionStatus.legacyV1:
       return _turnOn(
         context,
-        service,
+        syncService,
         upgrading: state.status == SyncEncryptionStatus.legacyV1,
       );
     case SyncEncryptionStatus.locked:
     case SyncEncryptionStatus.keyMismatch:
-      return _unlock(context, service, state);
+      return _unlock(context, syncService, state);
     case SyncEncryptionStatus.on:
-      return _manage(context, service);
+      return _manage(context, syncService);
     case SyncEncryptionStatus.keyFileMissing:
-      return _keyFileMissing(context, service, state);
+      return _keyFileMissing(context, syncService, state);
     case SyncEncryptionStatus.keyFileDamaged:
-      if (state.key != null) return _keyFileDamaged(context, service);
+      if (state.key != null) return _keyFileDamaged(context, syncService);
       CrispToast.show(
         context,
         "The sync folder's key file is damaged. Restore it from a device "
