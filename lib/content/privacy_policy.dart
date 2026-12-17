@@ -30,13 +30,18 @@ BNPB provides options to keep your data safe across devices:
   not copies of the database. Sync encryption is optional and stays off until 
   you turn it on in Settings. While it is off, sync files are plain JSON that 
   anyone with access to the sync folder can read.
-• With sync encryption on, every sync file is encrypted with AES-256-GCM using 
-  a random sync key. The sync key is kept in the sync folder as 
+• With sync encryption on, new sync files from updated devices are encrypted 
+  with AES-256-GCM using a random sync key; run "Encrypt existing sync files" 
+  to convert older ones. The sync key is kept in the sync folder as 
   "bnpb-sync-key.json", wrapped with a key derived from your sync passphrase 
   (at least 12 characters) by Argon2id (64 MiB, 3 passes), and optionally with 
   a recovery code shown once. Each device stores only the sync key in its 
-  device key store, never the passphrase. A device with the sync key does not 
-  import unencrypted sync files; "Encrypt existing sync files" converts them.
+  device key store, never the new passphrase. A passphrase from the earlier 
+  sync encryption of BNPB 1.25 stays in the device key store until no sync 
+  file written with it is left. If the sync folder's key changes, a device 
+  keeps its earlier key, only to read files written under it, until they are 
+  re-encrypted. A device with the sync key does not import unencrypted sync 
+  files.
 • Recovery: on a new device or after a reinstall, enter the passphrase or the 
   recovery code. If both are lost and no device still has the sync key, the 
   encrypted sync copy cannot be recovered; the data on your devices is not 

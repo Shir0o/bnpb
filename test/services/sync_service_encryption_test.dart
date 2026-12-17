@@ -6,6 +6,7 @@ import 'package:bnpb/services/sync_cipher.dart';
 import 'package:bnpb/services/sync_coordinator.dart';
 import 'package:bnpb/services/sync_crypto.dart';
 import 'package:bnpb/services/sync_encryption.dart';
+import 'package:bnpb/services/sync_folder.dart';
 import 'package:bnpb/services/sync_key_file.dart';
 import 'package:bnpb/services/sync_service.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -21,6 +22,8 @@ void main() {
   late Directory dir;
   late Map<String, String> secure;
   late SyncService service;
+
+  setUpAll(() => LocalSyncFolder.defaultSettleDelay = Duration.zero);
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('sync_service_encryption');
@@ -154,6 +157,226 @@ void main() {
       SyncEncryptionStatus.off,
     );
     expect(secure.containsKey('sync_key_v2'), isFalse);
+  });
+
+  File write(String name, List<int> bytes, {DateTime? modified}) {
+    final file = File(p.join(dir.path, name))..writeAsBytesSync(bytes);
+    if (modified != null) file.setLastModifiedSync(modified);
+    return file;
+  }
+
+  /// Puts a key file for a new key in the folder, as another device would.
+  Future<SyncKey> otherDeviceEnables() async {
+    final saved = Map.of(secure);
+    final key = (await SyncEncryptionService(
+      runCrypto: RecordingCryptoRunner().call,
+      kdf: fakeKdf,
+      passphraseParams: minKdfParams,
+      recoveryParams: minKdfParams,
+    ).enable(LocalSyncFolder(dir), passphrase))
+        .key;
+    secure
+      ..clear()
+      ..addAll(saved);
+    return key;
+  }
+
+  test('encrypting existing files needs the folder key file', () async {
+    await service.enableEncryption(passphrase);
+    File(p.join(dir.path, SyncKeyFile.fileName)).deleteSync();
+    write('phone_1_data.json', utf8.encode(delta('a')));
+
+    await expectLater(
+      service.encryptExistingFiles(),
+      throwsA(isA<SyncConfigurationException>()),
+    );
+    expect(names(), ['phone_1_data.json']);
+  });
+
+  test(
+      'unlocking the folder key after a key mismatch re-encrypts the files '
+      'written under the old key', () async {
+    final oldKey = testSyncKey(5);
+    secure['sync_key_v2'] = oldKey.toStorage();
+    final folderKey = await otherDeviceEnables();
+    write(
+      'me_1_data.enc',
+      SyncFileV2.encrypt(utf8.encode(delta('a')), key: oldKey, stem: 'me_1'),
+    );
+    expect(
+      (await service.refreshEncryptionState())?.status,
+      SyncEncryptionStatus.keyMismatch,
+    );
+
+    final report = await service.unlockEncryption(passphrase: passphrase);
+
+    expect(report!.complete, isTrue);
+    expect(report.converted, 1);
+    final bytes = File(p.join(dir.path, 'me_1_data.enc')).readAsBytesSync();
+    expect(SyncFileV2.peekKeyId(bytes), folderKey.keyId);
+    expect(secure.containsKey('sync_keyring_v2'), isFalse,
+        reason: 'the old key is dropped once none of its files are left');
+    expect(service.encryptionState.value?.status, SyncEncryptionStatus.on);
+  });
+
+  test('the old key is kept while a file under it could not be converted',
+      () async {
+    final oldKey = testSyncKey(5);
+    secure['sync_key_v2'] = oldKey.toStorage();
+    await otherDeviceEnables();
+    // Right keyId, but damaged.
+    final damaged = SyncFileV2.encrypt(
+      utf8.encode(delta('a')),
+      key: oldKey,
+      stem: 'me_1',
+    )..last ^= 1;
+    write('me_1_data.enc', damaged);
+    await service.refreshEncryptionState();
+
+    final report = await service.unlockEncryption(passphrase: passphrase);
+
+    expect(report!.unreadable, 1);
+    expect(secure['sync_keyring_v2'], contains(oldKey.keyIdHex));
+
+    // Once the damaged file is gone, "Encrypt existing sync files" finishes
+    // the job and drops the old key.
+    File(p.join(dir.path, 'me_1_data.enc')).deleteSync();
+    write(
+      'me_2_data.enc',
+      SyncFileV2.encrypt(utf8.encode(delta('b')), key: oldKey, stem: 'me_2'),
+    );
+    final retry = await service.encryptExistingFiles();
+    expect(retry.complete, isTrue);
+    expect(retry.converted, 1);
+    expect(secure.containsKey('sync_keyring_v2'), isFalse);
+  });
+
+  test(
+      'the v1 passphrase is kept until a complete run leaves no v1 file, '
+      'and unencrypted files written later need confirmation', () async {
+    final before = DateTime.now().subtract(const Duration(hours: 1));
+    write(
+      'phone_1_data.json',
+      utf8.encode(SyncCipher.encryptPayload(delta('a'), passphrase)),
+      modified: before,
+    );
+    secure['sync_passphrase'] = passphrase;
+    await service.enableEncryption(passphrase);
+    expect(secure['sync_passphrase'], passphrase);
+    // A v1 file another device wrote after encryption was turned on.
+    write(
+      'stranger_9_data.json',
+      utf8.encode(SyncCipher.encryptPayload(delta('b'), passphrase)),
+      modified: DateTime.now().add(const Duration(hours: 1)),
+    );
+
+    final first = await service.encryptExistingFiles();
+    expect(first.converted, 1);
+    expect(first.laterFiles, 1);
+    expect(first.laterDeviceIds, {'stranger'});
+    expect(secure['sync_passphrase'], passphrase,
+        reason: 'a v1 file is still in the folder');
+
+    final second = await service.encryptExistingFiles(includeLaterFiles: true);
+    expect(second.complete, isTrue);
+    expect(names(), [
+      SyncKeyFile.fileName,
+      'phone_1_data.enc',
+      'stranger_9_data.enc',
+    ]);
+    expect(secure.containsKey('sync_passphrase'), isFalse);
+  });
+
+  test('encrypting existing files only forgets the files it held', () async {
+    await service.enableEncryption(passphrase);
+    final prefs = await SharedPreferences.getInstance();
+    // As after a sync under this state.
+    await prefs.setString(
+      'sync_encryption_marker',
+      service.encryptionState.value!.marker,
+    );
+    await prefs.setString(
+      'sync_skipped_files',
+      jsonEncode({
+        'phone_1_data.json': {'r': 'heldForMigration', 'f': '1:1'},
+        'x_2_data.enc': {'r': 'wrongKey', 'f': '2:2'},
+      }),
+    );
+
+    await service.encryptExistingFiles();
+
+    expect(await SyncCoordinator(DBHelper()).getSkippedFiles(), {
+      'x_2_data.enc': SyncSkipReason.wrongKey,
+    });
+  });
+
+  test('turning off checks every file first and changes nothing if one fails',
+      () async {
+    final enabled = await service.enableEncryption(passphrase);
+    write(
+      'phone_1_data.enc',
+      SyncFileV2.encrypt(
+        utf8.encode(delta('a')),
+        key: enabled.key,
+        stem: 'phone_1',
+      ),
+    );
+    write(
+      'x_2_data.enc',
+      SyncFileV2.encrypt(
+        utf8.encode(delta('b')),
+        key: testSyncKey(9),
+        stem: 'x_2',
+      ),
+    );
+
+    final report = await service.turnOffEncryption();
+
+    expect(report.checkedOnly, isTrue);
+    expect(report.wrongKey, 1);
+    expect(names(), [
+      SyncKeyFile.fileName,
+      'phone_1_data.enc',
+      'x_2_data.enc',
+    ]);
+  });
+
+  test('"turn off on this device" is refused while the folder has its key',
+      () async {
+    await service.enableEncryption(passphrase);
+    await expectLater(
+      service.forgetEncryptionOnThisDevice(),
+      throwsA(isA<SyncConfigurationException>()),
+    );
+    expect(secure.containsKey('sync_key_v2'), isTrue);
+  });
+
+  test('a new recovery code replaces the old one', () async {
+    final enabled = await service.enableEncryption(passphrase);
+    final code = await service.newRecoveryCode();
+    expect(code, isNot(enabled.recoveryCode));
+
+    final other = SyncEncryptionService(
+      runCrypto: RecordingCryptoRunner().call,
+      kdf: fakeKdf,
+      passphraseParams: minKdfParams,
+      recoveryParams: minKdfParams,
+    );
+    secure.clear();
+    await expectLater(
+      other.unlock(LocalSyncFolder(dir), recoveryCode: enabled.recoveryCode),
+      throwsA(isA<SyncKeyUnlockException>()),
+    );
+    expect(
+      (await other.unlock(LocalSyncFolder(dir), recoveryCode: code)).keyIdHex,
+      enabled.key.keyIdHex,
+    );
+    expect(
+      (await other.unlock(LocalSyncFolder(dir), passphrase: passphrase))
+          .keyIdHex,
+      enabled.key.keyIdHex,
+      reason: 'the passphrase slot is kept',
+    );
   });
 
   test('without a sync folder there is nothing to check', () async {
