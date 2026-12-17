@@ -2,6 +2,14 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.27.1](https://github.com/Shir0o/bnpb/compare/v1.27.0...v1.27.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **sync:** bind later-files check to local key time ([#430](https://github.com/Shir0o/bnpb/issues/430)) ([5a63b0e](https://github.com/Shir0o/bnpb/commit/5a63b0e2b7dbc47365d8634ba01fab914721da13)), closes [#428](https://github.com/Shir0o/bnpb/issues/428)
+* **sync:** finish second-review fixes for sync encryption migration ([#427](https://github.com/Shir0o/bnpb/issues/427)) ([b473c85](https://github.com/Shir0o/bnpb/commit/b473c851e1bd42ac016496136a50cbc126d481a4)), closes [#412](https://github.com/Shir0o/bnpb/issues/412)
+
 ## [1.27.0](https://github.com/Shir0o/bnpb/compare/v1.26.0...v1.27.0) (2026-12-16)
 
 
