@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.29.0](https://github.com/Shir0o/bnpb/compare/v1.28.0...v1.29.0) (2026-12-19)
+
+
+### Features
+
+* improve time-tracking review and quick interaction logging ([#437](https://github.com/Shir0o/bnpb/issues/437)) ([ca8dcb7](https://github.com/Shir0o/bnpb/commit/ca8dcb7acc2f616d1322cad2808d190c5c355ce8))
+
 ## [1.28.0](https://github.com/Shir0o/bnpb/compare/v1.27.3...v1.28.0) (2026-12-19)
 
 
