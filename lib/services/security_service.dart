@@ -79,6 +79,7 @@ class SecurityService {
     try {
       final existing = await _secureStorage.read(key: _dbKeyStorageKey);
       if (existing != null && existing.isNotEmpty) {
+        await _deleteFallbackKey();
         return existing;
       }
     } catch (_) {
@@ -89,7 +90,17 @@ class SecurityService {
 
     try {
       final fallback = await _getFallbackKey();
-      if (fallback != null) return fallback;
+      if (fallback != null) {
+        try {
+          await _secureStorage.write(key: _dbKeyStorageKey, value: fallback);
+          await _deleteFallbackKey();
+        } catch (_) {
+          if (kDebugMode) {
+            debugPrint('Secure storage migration failed; keeping fallback.');
+          }
+        }
+        return fallback;
+      }
     } catch (_) {
       if (kDebugMode) {
         debugPrint('Fallback key read failed.');
@@ -115,6 +126,7 @@ class SecurityService {
     final dir = await getApplicationSupportDirectory();
     final file = File(p.join(dir.path, '.db_key'));
     if (await file.exists()) {
+      await _restrictFilePermissions(file);
       return await file.readAsString();
     }
     return null;
@@ -127,6 +139,28 @@ class SecurityService {
     }
     final file = File(p.join(dir.path, '.db_key'));
     await file.writeAsString(key);
+    await _restrictFilePermissions(file);
+  }
+
+  Future<void> _restrictFilePermissions(File file) async {
+    if (Platform.isWindows) return;
+    try {
+      await Process.run('chmod', ['600', file.path]);
+    } catch (_) {
+      // Best-effort: some platforms cannot spawn chmod.
+    }
+  }
+
+  Future<void> _deleteFallbackKey() async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final file = File(p.join(dir.path, '.db_key'));
+      if (await file.exists()) {
+        await securelyWipeFile(file);
+      }
+    } catch (_) {
+      // Best-effort cleanup of a migrated fallback key.
+    }
   }
 
   // Per-install bearer token for the local MCP queue server. Kept in secure

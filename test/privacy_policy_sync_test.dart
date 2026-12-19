@@ -33,7 +33,10 @@ void main() {
     'run "Encrypt existing sync files" to convert older ones',
     'stays in the device key store until no sync file written with it is left',
     '.db_key',
+    'owner-only permissions',
+    'migrates it back to the key store',
     'soft-delete tombstones',
+    'hides the contact and its associated history and reminders',
     'not pruned automatically',
     'Automatic CSV import',
     'drive.readonly',
@@ -49,6 +52,8 @@ void main() {
     'new sync files are encrypted with AES-256-CBC',
     'every sync file is encrypted',
     'never the passphrase.',
+    'removes all associated history and reminders from the local database immediately',
+    'We are evaluating removing this plaintext fallback',
   ];
 
   for (final entry in policies.entries) {
