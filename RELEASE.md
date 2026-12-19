@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.28.0](https://github.com/Shir0o/bnpb/compare/v1.27.3...v1.28.0) (2026-12-19)
+
+
+### Features
+
+* pray and diary tabs with a per-person prayed button ([#438](https://github.com/Shir0o/bnpb/issues/438)) ([a460d18](https://github.com/Shir0o/bnpb/commit/a460d18c748fe494214a46e2308d475bfa3f68f2))
+
 ## [1.27.3](https://github.com/Shir0o/bnpb/compare/v1.27.2...v1.27.3) (2026-12-19)
 
 
