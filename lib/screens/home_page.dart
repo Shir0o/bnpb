@@ -1934,7 +1934,7 @@ class _HomePageState extends State<HomePage>
                               children: [
                                 Icon(Icons.history_rounded, size: 20),
                                 SizedBox(width: 12),
-                                Text('Backup and restore'),
+                                Flexible(child: Text('Backup and restore')),
                               ],
                             ),
                           ),
@@ -1944,7 +1944,7 @@ class _HomePageState extends State<HomePage>
                               children: [
                                 Icon(Icons.upload_rounded, size: 20),
                                 SizedBox(width: 12),
-                                Text('Export'),
+                                Flexible(child: Text('Export')),
                               ],
                             ),
                           ),
