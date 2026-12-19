@@ -583,6 +583,18 @@ void main() {
       // Add contact (the + on Home): the form and the Add Family screen.
       // ---------------------------------------------------------------
       await tapTab(Icons.home_outlined, 'home before add contact');
+      // Home hides its header after scrolling down; a short scroll up shows
+      // the header (and its Add contact button) again.
+      await tester.drag(
+        find
+            .descendant(
+              of: find.byType(HomePage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+        const Offset(0, 300),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Add contact'));
       await checkpoint('add contact page');
 
