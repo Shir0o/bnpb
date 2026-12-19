@@ -38,7 +38,7 @@
         <ul>
             <li>All contact details, interaction history, prayer requests, and notification preferences are written to an encrypted SQLCipher database.</li>
             <li>The encryption key is generated locally and saved in the device key store via Flutter Secure Storage (e.g., Keychain on iOS/macOS, Keystore on Android). This key never leaves your device.</li>
-            <li>If platform secure storage is unavailable, the database key is saved in a private fallback file named <code>.db_key</code> in the app's support directory; BNPB uses it only when secure storage fails, and “Securely purge all data” overwrites it. We are evaluating removing this plaintext fallback in a future release after migration to the OS key store.</li>
+            <li>If platform secure storage is unavailable, the database key is saved in a private fallback file named <code>.db_key</code> in the app's support directory with owner-only permissions; BNPB uses it only while secure storage is unavailable, migrates it back to the key store once secure storage works again, and “Securely purge all data” overwrites it.</li>
             <li>On-device analytics (such as time investment charts and interaction gaps) are calculated locally from your encrypted data. No usage metrics are transmitted to any external service.</li>
         </ul>
 
@@ -72,7 +72,7 @@
         <h2>Deletion & retention</h2>
         <ul>
             <li>The “Securely purge all data” action in Settings overwrites the encrypted database, removes local backups, clears encryption keys (including the sync key and any earlier sync passphrase), overwrites the sync files in a local sync folder (the shared, passphrase-protected key file is left for your other devices), and cancels all scheduled notifications.</li>
-            <li>Deleting a contact removes all associated history and reminders from the local database immediately.</li>
+            <li>Deleting a contact hides the contact and its associated history and reminders immediately; the records remain only as soft-delete tombstones for sync until “Securely purge all data” removes them.</li>
         </ul>
 
         <h2>Your privacy rights &amp; contact</h2>

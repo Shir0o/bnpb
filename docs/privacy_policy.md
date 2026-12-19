@@ -18,10 +18,10 @@ developers have no access to your information.
   Flutter Secure Storage (e.g., Keychain on iOS/macOS, Keystore on Android). 
   This key never leaves your device.
 - If platform secure storage is unavailable, the database key is saved in a
-  private fallback file named `.db_key` in the app's support directory; BNPB
-  uses it only when secure storage fails, and “Securely purge all data”
-  overwrites it. We are evaluating removing this plaintext fallback in a future
-  release after migration to the OS key store.
+  private fallback file named `.db_key` in the app's support directory with
+  owner-only permissions; BNPB uses it only while secure storage is
+  unavailable, migrates it back to the key store once secure storage works
+  again, and “Securely purge all data” overwrites it.
 - On-device analytics (such as time investment charts and interaction gaps) are 
   calculated locally from your encrypted data. No usage metrics are transmitted 
   to any external service.
@@ -137,8 +137,9 @@ external model.
   leftovers from the removed in-app AI features (provider keys, `ai.*` 
   preferences, downloaded model files, and the vector index), and cancels 
   all scheduled notifications.
-- Deleting a contact removes all associated history and reminders from the 
-  local database immediately.
+- Deleting a contact hides the contact and its associated history and
+  reminders immediately; the records remain only as soft-delete tombstones
+  for sync until “Securely purge all data” removes them.
 
 ## Your privacy rights & contact
 - BNPB is a personal, local-first tool. We do not operate a server that holds
