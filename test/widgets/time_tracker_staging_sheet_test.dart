@@ -298,7 +298,7 @@ void main() {
               candidates: candidates,
               contacts: contacts,
               onConfirm: (_) {},
-              onDismissCandidates: (fingerprints) {
+              onDismissCandidates: (fingerprints) async {
                 dismissedFingerprints.addAll(fingerprints);
               },
             ),
@@ -315,6 +315,69 @@ void main() {
       expect(dismissedFingerprints, ['fp2']);
       expect(find.text('Dinner - Boba'), findsNothing);
       expect(find.text('Lunch w/ Abel'), findsOneWidget);
+    });
+
+    testWidgets('dismissing offers an undo snack bar that restores the item', (
+      tester,
+    ) async {
+      final candidates = [
+        CandidateInteraction(
+          fingerprint: 'fp1',
+          occurredAt: DateTime(2025, 9, 17, 11, 46),
+          durationMinutes: 60,
+          activityName: 'Lunch',
+          summary: 'Lunch w/ Abel',
+          matchedContactIds: ['c1'],
+          rawComment: 'w/ Abel',
+          selected: false,
+        ),
+        CandidateInteraction(
+          fingerprint: 'fp2',
+          occurredAt: DateTime(2025, 9, 19, 22, 16),
+          durationMinutes: 46,
+          activityName: 'Dinner',
+          summary: 'Dinner - Boba',
+          matchedContactIds: ['c2'],
+          rawComment: 'Boba w/ Benji',
+          selected: false,
+        ),
+      ];
+
+      final dismissedFingerprints = <String>[];
+      final restoredFingerprints = <String>[];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TimeTrackerStagingSheet(
+              candidates: candidates,
+              contacts: contacts,
+              onConfirm: (_) {},
+              onDismissCandidates: (fingerprints) async {
+                dismissedFingerprints.addAll(fingerprints);
+              },
+              onRestoreCandidates: (fingerprints) async {
+                restoredFingerprints.addAll(fingerprints);
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byTooltip('Dismiss this item').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Dinner - Boba'), findsNothing);
+      expect(find.text('Record dismissed'), findsOneWidget);
+      expect(find.text('UNDO'), findsOneWidget);
+
+      await tester.tap(find.text('UNDO'));
+      await tester.pumpAndSettle();
+
+      expect(dismissedFingerprints, ['fp2']);
+      expect(restoredFingerprints, ['fp2']);
+      expect(find.text('Dinner - Boba'), findsOneWidget);
+      expect(find.text('Record dismissed'), findsNothing);
     });
 
     testWidgets(
@@ -352,7 +415,7 @@ void main() {
                 candidates: candidates,
                 contacts: contacts,
                 onConfirm: (_) {},
-                onDismissCandidates: (fingerprints) {
+                onDismissCandidates: (fingerprints) async {
                   dismissedFingerprints.addAll(fingerprints);
                 },
               ),

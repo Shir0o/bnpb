@@ -106,4 +106,58 @@ void main() {
       expect(selectedResult, contains(created!.id));
     },
   );
+
+  testWidgets(
+    'ContactMultiSelect keeps the search so two matches can be selected',
+    (tester) async {
+      final contacts = [
+        Contact(id: 'c1', firstName: 'Alice', lastName: 'Smith'),
+        Contact(id: 'c2', firstName: 'Bob', lastName: 'Smith'),
+      ];
+
+      List<String>? selectedResult;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () async {
+                  selectedResult = await ContactMultiSelect.show(
+                    context,
+                    contacts: contacts,
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'Smith');
+      await tester.pumpAndSettle();
+      expect(find.text('Alice Smith'), findsOneWidget);
+      expect(find.text('Bob Smith'), findsOneWidget);
+
+      await tester.tap(find.text('Alice Smith'));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        'Smith',
+      );
+      expect(find.text('Bob Smith'), findsOneWidget);
+
+      await tester.tap(find.text('Bob Smith'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      expect(selectedResult, containsAll(['c1', 'c2']));
+    },
+  );
 }
