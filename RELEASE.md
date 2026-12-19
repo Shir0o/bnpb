@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.29.1](https://github.com/Shir0o/bnpb/compare/v1.29.0...v1.29.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **interactions:** save follow-up Log prefill as a new interaction ([#436](https://github.com/Shir0o/bnpb/issues/436)) ([9029ef4](https://github.com/Shir0o/bnpb/commit/9029ef4f8d102a3d699324c29c162dc002a71f5a))
+
 ## [1.29.0](https://github.com/Shir0o/bnpb/compare/v1.28.0...v1.29.0) (2026-12-19)
 
 
