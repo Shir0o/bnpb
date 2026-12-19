@@ -607,12 +607,12 @@ class _SettingsPageState extends State<SettingsPage>
         if (_dismissedRecordCount > 0)
           ListTile(
             leading: const Icon(Icons.restore_from_trash_outlined),
-            title: const Text('Clear dismissed records'),
+            title: const Text('Dismissed records'),
             subtitle: Text(
-              '$_dismissedRecordCount dismissed record(s) will be '
-              'suggested again on the next sync.',
+              '$_dismissedRecordCount dismissed record(s). '
+              'Tap to restore one.',
             ),
-            onTap: _clearDismissedRecords,
+            onTap: _openDismissedRecords,
           ),
         ListTile(
           leading: const Icon(Icons.send_to_mobile_outlined),
@@ -882,6 +882,8 @@ class _SettingsPageState extends State<SettingsPage>
         contacts: contacts,
         onDismissCandidates: (fingerprints) =>
             _timeTrackerService.dismissCandidates(fingerprints),
+        onRestoreCandidates: (fingerprints) =>
+            _timeTrackerService.restoreDismissedCandidates(fingerprints),
         onConfirm: (confirmed) async {
           await _timeTrackerService.commitCandidates(
             confirmed,
@@ -894,6 +896,96 @@ class _SettingsPageState extends State<SettingsPage>
               'Imported ${confirmed.length} interactions',
             );
           }
+        },
+      ),
+    );
+  }
+
+  Future<void> _openDismissedRecords() async {
+    final dismissed = await _timeTrackerService.getDismissedCandidates();
+    if (!mounted) return;
+    if (dismissed.isEmpty) {
+      CrispToast.show(context, 'No dismissed records to restore');
+      return;
+    }
+    final dateFormat = DateFormat('MMM d, yyyy  h:mm a');
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          return SafeArea(
+            child: Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.75,
+              ),
+              padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ListTile(
+                    title: const Text(
+                      'Dismissed records',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text(
+                      'Restore a record to put it back in the staging queue.',
+                    ),
+                    trailing: TextButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _clearDismissedRecords();
+                      },
+                      child: const Text('Restore all…'),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  if (dismissed.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child:
+                          Center(child: Text('All dismissed records restored')),
+                    )
+                  else
+                    Flexible(
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: dismissed.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final item = dismissed[index];
+                          final occurredAt = item.occurredAt;
+                          return ListTile(
+                            leading: const Icon(Icons.restore_outlined),
+                            title: Text(item.summary),
+                            subtitle: occurredAt == null
+                                ? null
+                                : Text(dateFormat.format(occurredAt.toLocal())),
+                            trailing: TextButton(
+                              onPressed: () async {
+                                await _timeTrackerService
+                                    .restoreDismissedCandidates([
+                                  item.fingerprint,
+                                ]);
+                                if (!ctx.mounted) return;
+                                setModalState(() {
+                                  dismissed.removeAt(index);
+                                });
+                                _dismissedRecordCount =
+                                    await _loadDismissedRecordCount();
+                                if (mounted) setState(() {});
+                              },
+                              child: const Text('Restore'),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
         },
       ),
     );

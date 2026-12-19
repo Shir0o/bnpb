@@ -8,9 +8,8 @@ import 'quick_create_contact_dialog.dart';
 ///
 /// Features:
 /// - Auto-focused persistent search bar.
-/// - Selecting a search match immediately adds the contact to the selected set,
-///   clears the search query, and keeps the keyboard open so the user can immediately
-///   type the next person.
+/// - Selecting a match adds it to the selected set while keeping the current
+///   search and result list, so several people from one query can be picked.
 /// - Selected contacts appear as dismissible chips.
 /// - Optional [suggestions] section shown when search query is empty (e.g. Regular Participants
 ///   or Recent Contacts).
@@ -109,10 +108,9 @@ class _ContactMultiSelectState extends State<ContactMultiSelect> {
       if (_selectedIds.contains(contact.id)) {
         _selectedIds.remove(contact.id);
       } else {
+        // Keep the search and results in place so more than one person can be
+        // selected from the same query.
         _selectedIds.add(contact.id);
-        // Clear text and keep focus for rapid continuous entry!
-        _searchController.clear();
-        _query = '';
       }
     });
     _focusNode.requestFocus();

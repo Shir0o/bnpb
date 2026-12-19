@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:bnpb/main.dart';
 import 'package:bnpb/models/candidate_interaction.dart';
 import 'package:bnpb/models/contact.dart';
 import 'package:bnpb/widgets/contact_multi_select.dart';
+import 'package:bnpb/widgets/crisp_toast.dart';
 
 /// A bottom sheet for reviewing, editing, and confirming [CandidateInteraction]s
 /// staged from a time tracking export before importing them into BNPB.
@@ -11,7 +14,8 @@ class TimeTrackerStagingSheet extends StatefulWidget {
   final List<CandidateInteraction> candidates;
   final List<Contact> contacts;
   final ValueChanged<List<CandidateInteraction>> onConfirm;
-  final ValueChanged<List<String>>? onDismissCandidates;
+  final Future<void> Function(List<String>)? onDismissCandidates;
+  final Future<void> Function(List<String>)? onRestoreCandidates;
   final VoidCallback? onDismiss;
 
   const TimeTrackerStagingSheet({
@@ -20,6 +24,7 @@ class TimeTrackerStagingSheet extends StatefulWidget {
     required this.contacts,
     required this.onConfirm,
     this.onDismissCandidates,
+    this.onRestoreCandidates,
     this.onDismiss,
   });
 
@@ -32,6 +37,8 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
   late List<CandidateInteraction> _items;
   // Filter state: null = All, 'unassigned' = no contact, else a contact id.
   String? _filter;
+  List<CandidateInteraction>? _lastDismissed;
+  Timer? _undoTimer;
 
   @override
   void initState() {
@@ -41,6 +48,12 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
         (a, b) => (b.occurredAt ?? DateTime(0))
             .compareTo(a.occurredAt ?? DateTime(0)),
       );
+  }
+
+  @override
+  void dispose() {
+    _undoTimer?.cancel();
+    super.dispose();
   }
 
   int get _selectedCount => _items.where((e) => e.selected).length;
@@ -66,85 +79,152 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.85,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Stack(
         children: [
-          Row(
-            children: [
-              Icon(Icons.timer_outlined, color: colorScheme.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Time Tracking Staging Queue',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.timer_outlined, color: colorScheme.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Time Tracking Staging Queue',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () {
+                        widget.onDismiss?.call();
+                        Navigator.of(context).maybePop();
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Review detected records from your time tracking export before adding to BNPB history.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.secondaryText,
                   ),
                 ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: () {
-                  widget.onDismiss?.call();
-                  Navigator.of(context).maybePop();
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Review detected records from your time tracking export before adding to BNPB history.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.secondaryText,
-            ),
-          ),
-          const Divider(height: 20),
-          _buildFilterRow(theme),
-          const SizedBox(height: 8),
-          Expanded(
-            child: ListView.separated(
-              shrinkWrap: true,
-              itemCount: _filteredItems.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (context, index) {
-                final item = _filteredItems[index];
-                return _buildCandidateTile(item, dateFormat, theme);
-              },
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              TextButton.icon(
-                icon: const Icon(Icons.clear_all, size: 18),
-                label: const Text('Dismiss all unassigned'),
-                style: TextButton.styleFrom(
-                  foregroundColor: theme.colorScheme.secondaryText,
+                const Divider(height: 20),
+                _buildFilterRow(theme),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: _filteredItems.isEmpty
+                      ? Center(
+                          child: Text(
+                            _items.isEmpty
+                                ? 'No records left to review'
+                                : 'No records match this filter',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: colorScheme.secondaryText,
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: _filteredItems.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            final item = _filteredItems[index];
+                            return _buildCandidateTile(
+                              item,
+                              dateFormat,
+                              theme,
+                            );
+                          },
+                        ),
                 ),
-                onPressed:
-                    _unassignedCount > 0 ? _confirmDismissAllUnassigned : null,
-              ),
-              const Spacer(),
-            ],
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    TextButton.icon(
+                      icon: const Icon(Icons.clear_all, size: 18),
+                      label: const Text('Dismiss all unassigned'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: theme.colorScheme.secondaryText,
+                      ),
+                      onPressed: _unassignedCount > 0
+                          ? _confirmDismissAllUnassigned
+                          : null,
+                    ),
+                    const Spacer(),
+                  ],
+                ),
+                Row(
+                  children: [
+                    TextButton(
+                      onPressed: () {
+                        widget.onDismiss?.call();
+                        Navigator.of(context).maybePop();
+                      },
+                      child: const Text('Later'),
+                    ),
+                    const Spacer(),
+                    ElevatedButton(
+                      onPressed:
+                          _selectedCount > 0 ? _confirmImportSelected : null,
+                      child: Text('Import $_selectedCount Selected'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-          Row(
-            children: [
-              TextButton(
-                onPressed: () {
-                  widget.onDismiss?.call();
-                  Navigator.of(context).maybePop();
-                },
-                child: const Text('Later'),
-              ),
-              const Spacer(),
-              ElevatedButton(
-                onPressed: _selectedCount > 0 ? _confirmImportSelected : null,
-                child: Text('Import $_selectedCount Selected'),
-              ),
-            ],
-          ),
+          if (_lastDismissed != null)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 16,
+              child: _buildUndoSnackBar(theme),
+            ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildUndoSnackBar(ThemeData theme) {
+    final dismissedCount = _lastDismissed?.length ?? 0;
+    final message = dismissedCount == 1
+        ? 'Record dismissed'
+        : '$dismissedCount records dismissed';
+    return Material(
+      elevation: 6,
+      color: theme.colorScheme.inverseSurface,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                message,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onInverseSurface,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: _undoLastDismiss,
+              child: Text(
+                'UNDO',
+                style: TextStyle(
+                  color: theme.colorScheme.onInverseSurface,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -451,24 +531,61 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
 
     if (confirmed != true || !mounted) return;
 
-    widget.onDismissCandidates?.call(
-      unassigned.map((e) => e.fingerprint).toList(),
-    );
-    setState(() {
-      _items.removeWhere((e) => e.matchedContactIds.isEmpty);
-    });
-    if (_items.isEmpty) {
-      Navigator.of(context).maybePop();
-    }
+    await _dismissItems(unassigned);
   }
 
-  void _dismissCandidate(CandidateInteraction item) {
-    widget.onDismissCandidates?.call([item.fingerprint]);
-    setState(() {
-      _items.removeWhere((e) => e.fingerprint == item.fingerprint);
-    });
-    if (_items.isEmpty) {
-      Navigator.of(context).maybePop();
+  Future<void> _dismissItems(List<CandidateInteraction> items) async {
+    if (items.isEmpty) return;
+    final fingerprints = items.map((e) => e.fingerprint).toList();
+    try {
+      await widget.onDismissCandidates?.call(fingerprints);
+    } catch (e) {
+      if (mounted) {
+        CrispToast.show(context, 'Could not dismiss the record: $e');
+      }
+      return;
     }
+    if (!mounted) return;
+    setState(() {
+      final dismissed = fingerprints.toSet();
+      _items.removeWhere((e) => dismissed.contains(e.fingerprint));
+      _lastDismissed = items;
+    });
+    _undoTimer?.cancel();
+    _undoTimer = Timer(const Duration(seconds: 6), () {
+      if (mounted) setState(() => _lastDismissed = null);
+    });
+  }
+
+  Future<void> _dismissCandidate(CandidateInteraction item) =>
+      _dismissItems([item]);
+
+  Future<void> _undoLastDismiss() async {
+    final restored = _lastDismissed;
+    if (restored == null || restored.isEmpty) return;
+    _undoTimer?.cancel();
+    final fingerprints = restored.map((e) => e.fingerprint).toList();
+    try {
+      await widget.onRestoreCandidates?.call(fingerprints);
+    } catch (e) {
+      if (mounted) {
+        CrispToast.show(context, 'Could not restore the record: $e');
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _lastDismissed = null;
+      final existing = _items.map((e) => e.fingerprint).toSet();
+      for (final item in restored) {
+        if (existing.add(item.fingerprint)) {
+          _items.add(item);
+        }
+      }
+      _items.sort(
+        (a, b) => (b.occurredAt ?? DateTime(0))
+            .compareTo(a.occurredAt ?? DateTime(0)),
+      );
+    });
   }
 }

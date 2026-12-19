@@ -9,10 +9,11 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:sqlite3/open.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'screens/add_contact_page.dart';
 import 'screens/analytics_page.dart';
 import 'screens/home_page.dart';
 import 'screens/macos/macos_shell.dart';
+import 'screens/prayer_diary_page.dart';
+import 'screens/prayer_lists_page.dart';
 import 'screens/settings_page.dart';
 import 'services/sync_service.dart';
 import 'services/google_drive_service.dart';
@@ -454,8 +455,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   final List<Widget> _pages = [
     const HomePage(),
+    const PrayerListPage(),
+    const PrayerDiaryPage(),
     const AnalyticsPage(),
-    const AddContactPage(),
     const SettingsPage(),
   ];
 
@@ -554,10 +556,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       case OnboardingFollowUp.importContacts:
         targetIndex = 0;
         message =
-            'Tap the restore icon on the Contacts tab to import people from a backup file.';
+            'Open the menu on the Home tab and choose Backup and restore to import people from a backup file.';
         break;
       case OnboardingFollowUp.notificationSettings:
-        targetIndex = 3;
+        targetIndex = 4;
         message =
             'Adjust follow-ups, prayer nudges, and review prompts from the settings tab.';
         break;
@@ -608,12 +610,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                 label: 'Home',
               ),
               NavigationDestination(
-                icon: Icon(Icons.insights_outlined),
-                label: 'Analytics',
+                icon: Icon(Icons.people_outline_rounded),
+                label: 'Pray',
               ),
               NavigationDestination(
-                icon: Icon(Icons.person_add_outlined),
-                label: 'Add',
+                icon: Icon(Icons.menu_book_outlined),
+                label: 'Diary',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.insights_outlined),
+                label: 'Insights',
               ),
               NavigationDestination(
                 icon: Icon(Icons.settings_outlined),

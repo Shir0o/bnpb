@@ -10,6 +10,7 @@ import '../services/backup_service.dart';
 import '../services/contact_service.dart';
 import '../services/reminder_coordinator.dart';
 import '../widgets/add_people_to_prayer_list_sheet.dart';
+import '../widgets/contact_prayed_sheet.dart';
 import '../widgets/crisp_toast.dart';
 import '../widgets/skeleton_loader.dart';
 import 'contact_details_page.dart';
@@ -34,6 +35,7 @@ class _PrayerListPageState extends State<PrayerListPage> {
   List<Contact> _contacts = [];
   final Map<String, String> _latestOpen = {};
   final Map<String, int> _openCount = {};
+  final Map<String, List<DateTime>> _prayed = {};
   String _query = '';
   bool _isLoading = true;
   late ScaffoldMessengerState _scaffoldMessenger;
@@ -62,6 +64,7 @@ class _PrayerListPageState extends State<PrayerListPage> {
     var contacts = <Contact>[];
     final latest = <String, String>{};
     final counts = <String, int>{};
+    var prayed = <String, List<DateTime>>{};
     if (ids.isNotEmpty) {
       contacts = await _dbHelper.getContacts(contactIds: ids);
       contacts.sort(
@@ -79,6 +82,7 @@ class _PrayerListPageState extends State<PrayerListPage> {
           counts[id] = (counts[id] ?? 0) + 1;
         }
       }
+      prayed = await _dbHelper.contactPrayedDao.getPrayedDates(ids);
     }
     if (!mounted) return;
     setState(() {
@@ -89,8 +93,49 @@ class _PrayerListPageState extends State<PrayerListPage> {
       _openCount
         ..clear()
         ..addAll(counts);
+      _prayed
+        ..clear()
+        ..addAll(prayed);
       _isLoading = false;
     });
+  }
+
+  /// Marks [contact] as prayed for today, or undoes today's mark. Returns the
+  /// contact's prayed days, ascending.
+  Future<List<DateTime>> _togglePrayed(Contact contact) async {
+    final now = DateTime.now();
+    try {
+      final logged = await _dbHelper.contactPrayedDao.togglePrayedToday(
+        contact.id,
+        now: now,
+      );
+      final dates = (_prayed[contact.id] ?? const <DateTime>[])
+          .where((d) => !isSamePrayedDay(d, now))
+          .toList();
+      if (logged) dates.add(now);
+      if (mounted) setState(() => _prayed[contact.id] = dates);
+      return dates;
+    } catch (error) {
+      debugPrint('Failed to update prayed record for ${contact.id}: $error');
+      if (mounted) {
+        CrispToast.show(
+          context,
+          'Could not update the prayer record. Please try again.',
+        );
+      }
+      return _prayed[contact.id] ?? const <DateTime>[];
+    }
+  }
+
+  void _openPrayedSheet(Contact contact) {
+    _scaffoldMessenger.clearSnackBars();
+    ContactPrayedSheet.show(
+      context,
+      contact: contact,
+      dates: _prayed[contact.id] ?? const <DateTime>[],
+      onToggle: () => _togglePrayed(contact),
+      onOpenProfile: () => _navigateToContactDetails(contact),
+    );
   }
 
   Future<void> _addContacts() async {
@@ -181,18 +226,19 @@ class _PrayerListPageState extends State<PrayerListPage> {
                 children: [
                   Row(
                     children: [
-                      Transform.translate(
-                        offset: const Offset(-12, 0),
-                        child: IconButton(
-                          tooltip: 'Back',
-                          constraints: const BoxConstraints.tightFor(
-                            width: 48,
-                            height: 48,
+                      if (Navigator.of(context).canPop())
+                        Transform.translate(
+                          offset: const Offset(-12, 0),
+                          child: IconButton(
+                            tooltip: 'Back',
+                            constraints: const BoxConstraints.tightFor(
+                              width: 48,
+                              height: 48,
+                            ),
+                            icon: const Icon(Icons.chevron_left, size: 26),
+                            onPressed: () => Navigator.of(context).maybePop(),
                           ),
-                          icon: const Icon(Icons.chevron_left, size: 26),
-                          onPressed: () => Navigator.of(context).maybePop(),
                         ),
-                      ),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -330,7 +376,7 @@ class _PrayerListPageState extends State<PrayerListPage> {
           ),
           onDismissed: (_) => _removeContact(contact),
           child: InkWell(
-            onTap: () => _navigateToContactDetails(contact),
+            onTap: () => _openPrayedSheet(contact),
             child: Container(
               padding: const EdgeInsets.symmetric(vertical: 13),
               decoration: BoxDecoration(
@@ -353,33 +399,39 @@ class _PrayerListPageState extends State<PrayerListPage> {
                           ),
                         ),
                         const SizedBox(height: 3),
-                        Text(
-                          _latestOpen[contact.id] ?? 'No requests yet',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1.45,
-                            color: scheme.secondaryText,
-                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                _latestOpen[contact.id] ?? 'No requests yet',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.45,
+                                  color: scheme.secondaryText,
+                                ),
+                              ),
+                            ),
+                            if (open > 0)
+                              Text(
+                                ' · $open open',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.secondaryText,
+                                ),
+                              ),
+                          ],
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Text(
-                    open == 0 ? '\u2014' : '$open open',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: scheme.secondaryText,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Icon(
-                    Icons.chevron_right,
-                    size: 16,
-                    color: scheme.placeholder,
+                  _PrayedButton(
+                    name: contact.fullName,
+                    dates: _prayed[contact.id] ?? const <DateTime>[],
+                    onPressed: () => _togglePrayed(contact),
                   ),
                 ],
               ),
@@ -387,6 +439,59 @@ class _PrayerListPageState extends State<PrayerListPage> {
           ),
         );
       },
+    );
+  }
+}
+
+/// One-tap Prayed toggle with the person's running count.
+class _PrayedButton extends StatelessWidget {
+  const _PrayedButton({
+    required this.name,
+    required this.dates,
+    required this.onPressed,
+  });
+
+  final String name;
+  final List<DateTime> dates;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final prayed =
+        dates.isNotEmpty && isSamePrayedDay(dates.last, DateTime.now());
+    final count = dates.length;
+    return Semantics(
+      button: true,
+      toggled: prayed,
+      label: prayed
+          ? 'Prayed for $name today, $count times. Tap to undo.'
+          : 'Mark prayed for $name, $count times so far.',
+      child: ExcludeSemantics(
+        child: OutlinedButton.icon(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(48, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            backgroundColor: prayed ? scheme.primary : scheme.greenTint,
+            foregroundColor: prayed ? scheme.onPrimary : scheme.primary,
+            side: BorderSide(
+              color: prayed
+                  ? scheme.primary
+                  : scheme.primary.withValues(alpha: 0.2),
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(13),
+            ),
+            textStyle: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          icon: Icon(prayed ? Icons.check : Icons.add, size: 16),
+          label: Text(prayed ? 'Prayed · $count' : 'Pray · $count'),
+        ),
+      ),
     );
   }
 }

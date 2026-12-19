@@ -37,7 +37,7 @@ import '../services/follow_up_recommendation_service.dart';
 import 'contact_details_page.dart';
 import 'import_duplicate_review_page.dart';
 import 'prayer_diary_page.dart';
-import 'prayer_lists_page.dart';
+import 'add_contact_page.dart';
 import 'review_page.dart';
 import '../widgets/smooth_expansion_tile.dart';
 import '../widgets/hide_on_scroll_scaffold.dart';
@@ -252,6 +252,8 @@ class _HomePageState extends State<HomePage>
         contacts: _contacts,
         onDismissCandidates: (fingerprints) =>
             _timeTrackerSyncService.dismissCandidates(fingerprints),
+        onRestoreCandidates: (fingerprints) =>
+            _timeTrackerSyncService.restoreDismissedCandidates(fingerprints),
         onConfirm: (confirmed) async {
           await _timeTrackerSyncService.commitCandidates(
             confirmed,
@@ -1393,6 +1395,17 @@ class _HomePageState extends State<HomePage>
     CrispToast.show(context, message);
   }
 
+  Future<void> _openAddContact() async {
+    final added = await Navigator.of(context).push<Contact>(
+      MaterialPageRoute(
+        builder: (_) => const AddContactPage(popOnSave: true),
+      ),
+    );
+    if (added != null && mounted) {
+      await _fetchContacts();
+    }
+  }
+
   Future<void> _openRestoreSheet() async {
     final result = await showModalBottomSheet<BackupRestoreSheetResult>(
       context: context,
@@ -1903,57 +1916,69 @@ class _HomePageState extends State<HomePage>
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _buildHeaderButton(
-                        icon: Icons.people_outline_rounded,
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (context) => const PrayerListPage(),
-                            ),
-                          );
+                      PopupMenuButton<_HomeMenuAction>(
+                        tooltip: 'More options',
+                        position: PopupMenuPosition.under,
+                        onSelected: (action) {
+                          switch (action) {
+                            case _HomeMenuAction.backup:
+                              _openRestoreSheet();
+                              break;
+                            case _HomeMenuAction.export:
+                              _openExportSheet();
+                              break;
+                          }
                         },
-                        backgroundColor:
-                            Theme.of(context).colorScheme.surfaceTint,
-                        iconColor: Theme.of(context).colorScheme.iconColor,
-                        tooltip: 'Prayer Lists',
-                        containerSize: buttonSize,
-                        iconSize: buttonIconSize,
-                      ),
-                      SizedBox(width: buttonSpacing),
-                      _buildHeaderButton(
-                        icon: Icons.format_list_bulleted_rounded,
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const PrayerDiaryPage(),
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(
+                            value: _HomeMenuAction.backup,
+                            child: Row(
+                              children: [
+                                Icon(Icons.history_rounded, size: 20),
+                                SizedBox(width: 12),
+                                Flexible(child: Text('Backup and restore')),
+                              ],
                             ),
-                          );
-                        },
-                        backgroundColor:
-                            Theme.of(context).colorScheme.surfaceTint,
-                        iconColor: Theme.of(context).colorScheme.iconColor,
-                        tooltip: 'Prayer Diary',
-                        containerSize: buttonSize,
-                        iconSize: buttonIconSize,
+                          ),
+                          PopupMenuItem(
+                            value: _HomeMenuAction.export,
+                            child: Row(
+                              children: [
+                                Icon(Icons.upload_rounded, size: 20),
+                                SizedBox(width: 12),
+                                Flexible(child: Text('Export')),
+                              ],
+                            ),
+                          ),
+                        ],
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Center(
+                            child: Container(
+                              width: buttonSize,
+                              height: buttonSize,
+                              decoration: BoxDecoration(
+                                color:
+                                    Theme.of(context).colorScheme.surfaceTint,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                Icons.more_horiz_rounded,
+                                size: buttonIconSize,
+                                color: Theme.of(context).colorScheme.iconColor,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                       SizedBox(width: buttonSpacing),
                       _buildHeaderButton(
-                        icon: Icons.history_rounded,
-                        onTap: _openRestoreSheet,
-                        backgroundColor:
-                            Theme.of(context).colorScheme.surfaceTint,
-                        iconColor: Theme.of(context).colorScheme.iconColor,
-                        tooltip: 'Backup and Restore',
-                        containerSize: buttonSize,
-                        iconSize: buttonIconSize,
-                      ),
-                      SizedBox(width: buttonSpacing),
-                      _buildHeaderButton(
-                        icon: Icons.upload_rounded,
-                        onTap: _openExportSheet,
+                        icon: Icons.add_rounded,
+                        onTap: _openAddContact,
                         backgroundColor: Theme.of(context).colorScheme.primary,
                         iconColor: Theme.of(context).colorScheme.onPrimary,
-                        tooltip: 'Export',
+                        tooltip: 'Add contact',
                         containerSize: buttonSize,
                         iconSize: buttonIconSize,
                       ),
@@ -2259,3 +2284,5 @@ class _HomePageState extends State<HomePage>
     );
   }
 }
+
+enum _HomeMenuAction { backup, export }
