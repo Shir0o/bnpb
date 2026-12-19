@@ -175,7 +175,7 @@ BNPB adapts gracefully between an expansive multi-column desktop workstation and
   - *Settings*: 236px secondary category sub-navigation paired with structured card panels.
 
 ### Mobile Layout Model (Android / iOS)
-- **Navigation Bar**: Standard bottom navigation bar with 4 primary destinations (Contacts, Analytics, Add Contact, Settings), tinted active indicators, and 0dp elevation.
+- **Navigation Bar**: Standard bottom navigation bar with 5 primary destinations (Home, Pray, Diary, Insights, Settings), tinted active indicators, and 0dp elevation.
 - **Sheet Architecture**: Modal bottom sheets with 26px top corner radius for interaction logging and contact creation.
 
 ### Spacing Scale

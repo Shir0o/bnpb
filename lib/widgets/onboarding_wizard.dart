@@ -40,8 +40,8 @@ class _OnboardingWizardState extends State<OnboardingWizard> {
       title: 'Import your people',
       description:
           'Restore an existing backup or spreadsheet to seed the timeline '
-          'and prayer lists right away. Use the restore icon on the Contacts '
-          'tab at any time to bring additional records in.',
+          'and prayer lists right away. Use Backup and restore at any time '
+          'to bring additional records in.',
       actionLabel: 'Import contacts',
       followUp: OnboardingFollowUp.importContacts,
     ),

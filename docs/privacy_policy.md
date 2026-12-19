@@ -14,6 +14,9 @@ developers have no access to your information.
 - When you mark a prayer request as prayed for, BNPB records the date in the
   same encrypted database. This log travels with your prayer requests in sync
   and backups, and nowhere else.
+- When you mark a person on your prayer list as prayed for, BNPB records the
+  date the same way. This log travels with your contacts in sync and backups,
+  and nowhere else.
 - The encryption key is generated locally and saved in the device key store via
   Flutter Secure Storage (e.g., Keychain on iOS/macOS, Keystore on Android). 
   This key never leaves your device.

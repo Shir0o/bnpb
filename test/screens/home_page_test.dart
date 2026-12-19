@@ -176,10 +176,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Contacts'), findsOneWidget);
-    expect(find.byTooltip('Prayer Lists'), findsOneWidget);
-    expect(find.byTooltip('Prayer Diary'), findsOneWidget);
-    expect(find.byTooltip('Backup and Restore'), findsOneWidget);
-    expect(find.byTooltip('Export'), findsOneWidget);
+    expect(find.byTooltip('Add contact'), findsOneWidget);
+    expect(find.byTooltip('More options'), findsOneWidget);
+    expect(find.byTooltip('Export'), findsNothing);
+
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Backup and restore'), findsOneWidget);
+    expect(find.text('Export'), findsOneWidget);
   });
 
   testWidgets(

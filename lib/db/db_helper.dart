@@ -11,6 +11,7 @@ import '../constants/storage.dart';
 // DAOs
 import 'daos/candidate_interaction_dao.dart';
 import 'daos/contact_dao.dart';
+import 'daos/contact_prayed_dao.dart';
 import 'daos/interaction_dao.dart';
 import 'daos/prayer_request_dao.dart';
 import 'daos/relationship_dao.dart';
@@ -27,7 +28,7 @@ import '../models/relationship.dart';
 import '../models/stage_move.dart';
 
 class DBHelper {
-  static const _dbVersion = 26;
+  static const _dbVersion = 27;
 
   static final DBHelper _instance = DBHelper._();
   static DBHelper? _testOverride;
@@ -56,6 +57,7 @@ class DBHelper {
   late final PrayerRequestDao prayerRequestDao = PrayerRequestDao(this);
   late final RelationshipDao relationshipDao = RelationshipDao(this);
   late final PrayerListDao prayerListDao = PrayerListDao(this);
+  late final ContactPrayedDao contactPrayedDao = ContactPrayedDao(this);
   late final CandidateInteractionDao candidateInteractionDao =
       CandidateInteractionDao(this);
 
@@ -258,6 +260,7 @@ class DBHelper {
     ''');
 
     await _createPrayedLog(db);
+    await _createContactPrayedLog(db);
     await _createCandidateInteractions(db);
     await _createAppState(db);
   }
@@ -328,6 +331,25 @@ class DBHelper {
     await db.execute('''
       CREATE INDEX IF NOT EXISTS idx_prayed_log_request
       ON prayer_request_prayed_log(prayerRequestId)
+    ''');
+  }
+
+  // No foreign key on contactId, for the same reason as the prayed log above:
+  // contact saves may re-insert contact rows.
+  Future<void> _createContactPrayedLog(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS contact_prayed_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        syncId TEXT NOT NULL UNIQUE,
+        contactId TEXT NOT NULL,
+        prayedAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL DEFAULT (datetime('now')),
+        deletedAt TEXT
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_contact_prayed_log_contact
+      ON contact_prayed_log(contactId)
     ''');
   }
 
@@ -716,6 +738,9 @@ class DBHelper {
     if (oldVersion < 26) {
       await _createAppState(db);
     }
+    if (oldVersion < 27) {
+      await _createContactPrayedLog(db);
+    }
   }
 
   /// v25: `prayer_requests.contactId` becomes nullable so a request can be a
@@ -905,6 +930,7 @@ class DBHelper {
       await txn.delete('stage_moves');
       await txn.delete('prayer_request_participants');
       await txn.delete('prayer_request_prayed_log');
+      await txn.delete('contact_prayed_log');
       await txn.delete('prayer_requests');
       await txn.delete('prayer_list_members');
       await txn.delete('prayer_lists');
@@ -1171,6 +1197,10 @@ class DBHelper {
     DateTime? since,
   ) =>
       prayerRequestDao.getPrayedLogForSync(updatedSince: since);
+  Future<List<Map<String, Object?>>> getContactPrayedLogModifiedSince(
+    DateTime? since,
+  ) =>
+      contactPrayedDao.getPrayedLogForSync(updatedSince: since);
   Future<Map<PrayerRequestStatus, int>> getPrayerRequestCounts() =>
       prayerRequestDao.getPrayerRequestCounts();
   Future<List<String>> getPrayerCategories() =>
