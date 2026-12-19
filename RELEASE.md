@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.27.3](https://github.com/Shir0o/bnpb/compare/v1.27.2...v1.27.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **privacy:** align contact deletion disclosure and harden .db_key fallback (closes [#433](https://github.com/Shir0o/bnpb/issues/433)) ([#434](https://github.com/Shir0o/bnpb/issues/434)) ([16e445a](https://github.com/Shir0o/bnpb/commit/16e445acb32b1d7bc31297f2e0e52b9680dfb2da))
+
 ## [1.27.2](https://github.com/Shir0o/bnpb/compare/v1.27.1...v1.27.2) (2026-12-17)
 
 
