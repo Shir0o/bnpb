@@ -65,6 +65,10 @@ class _LogInteractionSheetState extends State<LogInteractionSheet> {
   Map<String, Contact> _contactLookup = {};
   Set<String> _selectedParticipantIds = {};
 
+  // A prefill (e.g. from a Home follow-up suggestion) has no id, so it is a
+  // new interaction to insert, not an existing one to update.
+  bool get _isEditing => widget.initialInteraction?.id != null;
+
   bool _calculateSaveEnabled() {
     final summaryFilled = _summaryController.text.trim().isNotEmpty;
     if (!summaryFilled) {
@@ -485,7 +489,7 @@ class _LogInteractionSheetState extends State<LogInteractionSheet> {
       participantIds: participants.toList(),
     );
 
-    final bool isEditing = widget.initialInteraction != null;
+    final bool isEditing = _isEditing;
     final previousInteractions = List<Interaction>.from(
       widget.existingInteractions,
     );
@@ -575,7 +579,7 @@ class _LogInteractionSheetState extends State<LogInteractionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isEditing = widget.initialInteraction != null;
+    final isEditing = _isEditing;
     final theme = Theme.of(context);
 
     // Using a Scaffold inside the sheet provides automatic body resizing for keyboard
