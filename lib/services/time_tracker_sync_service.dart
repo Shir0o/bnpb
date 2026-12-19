@@ -202,6 +202,25 @@ class TimeTrackerSyncService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Dismissed candidates with content, newest first, for the restore UI.
+  Future<List<CandidateInteraction>> getDismissedCandidates({
+    int limit = 1000,
+  }) =>
+      _dao.getQueuePage(offset: 0, limit: limit, dismissed: true);
+
+  /// Returns dismissed candidates among [fingerprints] to the pending queue
+  /// and returns the fingerprints actually restored.
+  Future<Set<String>> restoreDismissedCandidates(
+    Iterable<String> fingerprints,
+  ) async {
+    final restored = await _dao.restoreDismissedCandidates(fingerprints);
+    if (restored.isNotEmpty) {
+      await _reloadQueue();
+      notifyListeners();
+    }
+    return restored;
+  }
+
   /// Clears all dismissed fingerprints so previously dismissed candidates
   /// are suggested again on future syncs.
   Future<void> clearDismissed() async {
