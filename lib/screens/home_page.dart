@@ -252,6 +252,8 @@ class _HomePageState extends State<HomePage>
         contacts: _contacts,
         onDismissCandidates: (fingerprints) =>
             _timeTrackerSyncService.dismissCandidates(fingerprints),
+        onRestoreCandidates: (fingerprints) =>
+            _timeTrackerSyncService.restoreDismissedCandidates(fingerprints),
         onConfirm: (confirmed) async {
           await _timeTrackerSyncService.commitCandidates(
             confirmed,

@@ -6,6 +6,7 @@ import '../db/db_helper.dart';
 import '../models/contact.dart';
 import '../models/interaction.dart';
 import '../services/backup_service.dart';
+import '../services/interaction_nlp_parser.dart';
 import 'contact_selection_sheet.dart';
 import 'contact_avatar.dart';
 import 'crisp_switch.dart';
@@ -50,8 +51,11 @@ class _LogInteractionSheetState extends State<LogInteractionSheet> {
   late final TextEditingController _durationController;
   late final TextEditingController _notesController;
   late final TextEditingController _occurredTimeController;
+  late final TextEditingController _quickLogController;
 
   DateTime _occurredAt = DateTime.now();
+  bool _summaryAutoFilled = false;
+  String _lastQuickSummary = '';
   DateTime? _followUpAt;
   String _medium = 'in_person';
   bool _markForPrayer = false;
@@ -285,6 +289,7 @@ class _LogInteractionSheetState extends State<LogInteractionSheet> {
     _occurredTimeController = TextEditingController(
       text: DateFormat.jm().format(_occurredAt),
     );
+    _quickLogController = TextEditingController();
     _followUpAt = initial?.followUpAt;
     _medium = _normalizeMedium(initial?.medium);
     _markForPrayer = initial?.markForPrayer ?? false;
@@ -310,7 +315,46 @@ class _LogInteractionSheetState extends State<LogInteractionSheet> {
     _durationController.dispose();
     _notesController.dispose();
     _occurredTimeController.dispose();
+    _quickLogController.dispose();
     super.dispose();
+  }
+
+  void _handleQuickLogChanged(String value) {
+    if (value.trim().isEmpty) return;
+    final result = InteractionNlpParser.parse(value);
+    if (!result.hasDetails && result.cleanedText.isEmpty) return;
+
+    if (result.occurredAt != null) {
+      _occurredAtManuallyChanged = true;
+      _occurredAt = result.occurredAt!;
+      final timeText = DateFormat.jm().format(_occurredAt);
+      if (_occurredTimeController.text != timeText) {
+        _occurredTimeController.text = timeText;
+      }
+    }
+
+    if (result.durationMinutes != null) {
+      final durationText = result.durationMinutes.toString();
+      if (_durationController.text != durationText) {
+        _durationController.text = durationText;
+      }
+    }
+
+    final cleaned = result.cleanedText;
+    if (cleaned.isNotEmpty &&
+        (_summaryController.text.trim().isEmpty || _summaryAutoFilled) &&
+        cleaned != _lastQuickSummary) {
+      _summaryController.text = cleaned;
+      _summaryAutoFilled = true;
+      _lastQuickSummary = cleaned;
+    }
+
+    setState(() {
+      if (result.medium != null) {
+        _medium = result.medium!;
+      }
+    });
+    _updateSaveEnabled();
   }
 
   Future<void> _pickDate() async {
@@ -638,10 +682,31 @@ class _LogInteractionSheetState extends State<LogInteractionSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (!isEditing) _buildRecentInteractions(),
+                  if (!isEditing) ...[
+                    TextField(
+                      key: const ValueKey('interaction-quick-log-field'),
+                      controller: _quickLogController,
+                      textCapitalization: TextCapitalization.sentences,
+                      onChanged: _handleQuickLogChanged,
+                      decoration: const InputDecoration(
+                        labelText: 'Quick log',
+                        hintText: 'Coffee with Sam yesterday at 3pm for 30 min',
+                        helperText:
+                            'Fills the date, time, duration, and summary from '
+                            'your words.',
+                        prefixIcon: Icon(Icons.edit_note_outlined),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildRecentInteractions(),
+                  ],
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _summaryController,
+                    onChanged: (_) {
+                      if (_summaryAutoFilled) _summaryAutoFilled = false;
+                    },
                     decoration: const InputDecoration(
                       labelText: 'Summary *',
                       border: OutlineInputBorder(),
