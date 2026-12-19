@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bnpb/db/daos/contact_prayed_dao.dart';
 import 'package:bnpb/db/db_helper.dart';
 import 'package:bnpb/models/prayer_list.dart';
 import 'package:bnpb/models/candidate_interaction.dart';
@@ -249,6 +250,8 @@ class SyncCoordinator {
     final prayerLists = await _db.getPrayerListsModifiedSince(lastExport);
     final relationships = await _db.getRelationshipsModifiedSince(lastExport);
     final prayedLog = await _db.getPrayedLogModifiedSince(lastExport);
+    final contactPrayedLog =
+        await _db.getContactPrayedLogModifiedSince(lastExport);
     final timeTrackerCandidates =
         await _db.getTimeTrackerCandidatesModifiedSince(lastExport);
 
@@ -258,6 +261,7 @@ class SyncCoordinator {
         prayerLists.isEmpty &&
         relationships.isEmpty &&
         prayedLog.isEmpty &&
+        contactPrayedLog.isEmpty &&
         timeTrackerCandidates.isEmpty) {
       return const SyncResult(exportedCount: 0, importedCount: 0);
     }
@@ -321,6 +325,7 @@ class SyncCoordinator {
       'interactions': interactions.map((i) => i.toMap()).toList(),
       'prayerRequests': enrichedPrayers,
       'prayedLog': prayedLog,
+      'contactPrayedLog': contactPrayedLog,
       'relationships': relationships.map((r) => r.toMap()).toList(),
       'prayerLists': prayerLists.map((l) {
         final map = l.toMap();
@@ -364,6 +369,7 @@ class SyncCoordinator {
           prayerLists.length +
           relationships.length +
           prayedLog.length +
+          contactPrayedLog.length +
           timeTrackerCandidates.length,
       importedCount: 0,
     );
@@ -582,6 +588,11 @@ class SyncCoordinator {
     // Merge Prayed Log (after prayer requests, which it references)
     if (data['prayedLog'] != null) {
       await _mergePrayedLog(data['prayedLog'] as List);
+    }
+
+    // Merge per-person prayed log (after contacts, which it references)
+    if (data['contactPrayedLog'] != null) {
+      await _mergeContactPrayedLog(data['contactPrayedLog'] as List);
     }
 
     // Merge Prayer Lists
@@ -1043,6 +1054,72 @@ class SyncCoordinator {
             .isAfter(localUpdated)) {
           batch.update(
             'prayer_request_prayed_log',
+            row,
+            where: 'syncId = ?',
+            whereArgs: [syncId],
+          );
+        }
+      }
+
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<void> _mergeContactPrayedLog(List<dynamic> remoteList) async {
+    if (remoteList.isEmpty) return;
+
+    final remoteEntries =
+        remoteList.map((item) => Map<String, dynamic>.from(item)).toList();
+    final dao = _db.contactPrayedDao;
+
+    final contactRows = await dao.chunkedQuery(
+      table: 'contacts',
+      inColumn: 'id',
+      values: {for (final e in remoteEntries) e['contactId'] as String}
+          .toList(),
+    );
+    final knownContacts = {for (final row in contactRows) row['id'] as String};
+
+    final localRows = await dao.chunkedQuery(
+      table: ContactPrayedDao.table,
+      inColumn: 'syncId',
+      values: [for (final e in remoteEntries) e['syncId'] as String],
+    );
+    final localUpdatedAt = {
+      for (final row in localRows)
+        row['syncId'] as String: DateTime.parse(row['updatedAt'] as String),
+    };
+
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+
+      for (final remote in remoteEntries) {
+        final syncId = remote['syncId'] as String;
+        final contactId = remote['contactId'] as String;
+        if (!knownContacts.contains(contactId)) {
+          debugPrint(
+            'Skipping contact prayed log $syncId: unknown contact $contactId',
+          );
+          continue;
+        }
+
+        final row = {
+          'syncId': syncId,
+          'contactId': contactId,
+          'prayedAt': remote['prayedAt'],
+          'updatedAt': remote['updatedAt'],
+          'deletedAt': remote['deletedAt'],
+        };
+
+        final localUpdated = localUpdatedAt[syncId];
+        if (localUpdated == null) {
+          if (remote['deletedAt'] != null) continue;
+          batch.insert(ContactPrayedDao.table, row);
+        } else if (DateTime.parse(remote['updatedAt'] as String)
+            .isAfter(localUpdated)) {
+          batch.update(
+            ContactPrayedDao.table,
             row,
             where: 'syncId = ?',
             whereArgs: [syncId],

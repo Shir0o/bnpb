@@ -334,6 +334,19 @@ class ExportService {
           .toList();
     }
 
+    var contactPrayedLog = <Map<String, Object?>>[];
+    final activeContactIds = {for (final c in activeContacts) c.id};
+    if (readDatabase && activeContactIds.isNotEmpty) {
+      contactPrayedLog = (await DBHelper().contactPrayedDao
+              .getPrayedLogForSync())
+          .where(
+            (row) =>
+                row['deletedAt'] == null &&
+                activeContactIds.contains(row['contactId']),
+          )
+          .toList();
+    }
+
     // Get Device ID (reuse SyncCoordinator logic)
     final syncCoordinator = SyncCoordinator(DBHelper());
     final deviceId = await syncCoordinator.getDeviceId();
@@ -347,6 +360,7 @@ class ExportService {
       'interactions': flatInteractions,
       'prayerRequests': flatPrayerRequests,
       'prayedLog': prayedLog,
+      'contactPrayedLog': contactPrayedLog,
       'relationships': flatRelationships,
       'prayerLists': effectivePrayerLists.map((list) {
         final map = list.toMap();

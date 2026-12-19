@@ -456,8 +456,13 @@ void main() {
       // Home tab: header actions, sheets, and the prayer surfaces.
       // ---------------------------------------------------------------
 
+      // The More menu holds Backup and restore and Export.
+      await tester.tap(find.byTooltip('More options'));
+      await checkpoint('home more menu');
+      expect(find.text('Backup and restore'), findsOneWidget);
+
       // Export options bottom sheet: the widest set of controls on Home.
-      await tester.tap(find.byTooltip('Export'));
+      await tester.tap(find.text('Export'));
       await checkpoint('export sheet');
       expect(find.byType(ExportOptionsSheet), findsOneWidget);
       expect(find.text('Export contacts'), findsOneWidget);
@@ -467,7 +472,9 @@ void main() {
       expect(find.byType(ExportOptionsSheet), findsNothing);
 
       // Backup & restore bottom sheet (empty-state "no backups" view).
-      await tester.tap(find.byTooltip('Backup and Restore'));
+      await tester.tap(find.byTooltip('More options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Backup and restore'));
       await checkpoint('backup restore sheet', settle: false);
       expect(find.text('Restore from backup'), findsOneWidget);
 
@@ -475,9 +482,8 @@ void main() {
       await checkpoint('home after restore sheet');
       expect(find.text('Restore from backup'), findsNothing);
 
-      // Prayer diary screen plus its filter tabs and log sheet.
-      await tester.tap(find.byTooltip('Prayer Diary'));
-      await checkpoint('prayer diary');
+      // Prayer diary tab plus its filter tabs and log sheet.
+      await tapTab(Icons.menu_book_outlined, 'prayer diary');
       expect(find.text('Prayer diary'), findsOneWidget);
 
       await tester.tap(find.text('Answered').first);
@@ -489,16 +495,12 @@ void main() {
       await tester.tap(find.byTooltip('Close'));
       await checkpoint('prayer diary after log sheet');
 
-      await tester.pageBack();
-      await checkpoint('home after prayer diary');
-
-      // Prayer list screen (empty state; the merged list of all contacts).
-      await tester.tap(find.byTooltip('Prayer Lists'));
-      await checkpoint('prayer lists');
+      // Pray tab (empty state; the merged list of all contacts).
+      await tapTab(Icons.people_outline_rounded, 'prayer lists');
       expect(find.text('Prayer list'), findsOneWidget);
+      expect(find.byTooltip('Back'), findsNothing);
 
-      await tester.tap(find.byTooltip('Back'));
-      await checkpoint('home after prayer lists');
+      await tapTab(Icons.home_outlined, 'home after prayer lists');
 
       // ---------------------------------------------------------------
       // Contact details: delete confirmation, relationship dialog, log sheet.
@@ -578,9 +580,11 @@ void main() {
       await checkpoint('analytics after review');
 
       // ---------------------------------------------------------------
-      // Add tab: the add-contact form and the Add Family screen.
+      // Add contact (the + on Home): the form and the Add Family screen.
       // ---------------------------------------------------------------
-      await tapTab(Icons.person_add_outlined, 'add contact tab');
+      await tapTab(Icons.home_outlined, 'home before add contact');
+      await tester.tap(find.byTooltip('Add contact'));
+      await checkpoint('add contact page');
 
       await tester.tap(find.text('Save'));
       await checkpoint('add contact validation');
@@ -607,6 +611,9 @@ void main() {
 
       await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await checkpoint('add contact after add family');
+
+      await tester.pageBack();
+      await checkpoint('home after add contact');
 
       // ---------------------------------------------------------------
       // Settings tab: reminder defaults, notification overrides, security,

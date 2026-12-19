@@ -12,6 +12,7 @@ import 'package:bnpb/models/stage_move.dart';
 
 import 'package:bnpb/db/daos/candidate_interaction_dao.dart';
 import 'package:bnpb/db/daos/contact_dao.dart';
+import 'package:bnpb/db/daos/contact_prayed_dao.dart';
 import 'package:bnpb/db/daos/interaction_dao.dart';
 import 'package:bnpb/db/daos/prayer_request_dao.dart';
 import 'package:bnpb/db/daos/relationship_dao.dart';
@@ -45,6 +46,8 @@ class MockDBHelper implements DBHelper {
   RelationshipDao get relationshipDao => throw UnimplementedError();
   @override
   PrayerListDao get prayerListDao => throw UnimplementedError();
+  @override
+  ContactPrayedDao get contactPrayedDao => throw UnimplementedError();
   @override
   CandidateInteractionDao get candidateInteractionDao =>
       _candidateInteractionDao;
@@ -196,6 +199,12 @@ class MockDBHelper implements DBHelper {
 
   @override
   Future<List<Map<String, Object?>>> getPrayedLogModifiedSince(
+    DateTime? since,
+  ) async =>
+      [];
+
+  @override
+  Future<List<Map<String, Object?>>> getContactPrayedLogModifiedSince(
     DateTime? since,
   ) async =>
       [];
