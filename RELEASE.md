@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.29.2](https://github.com/Shir0o/bnpb/compare/v1.29.1...v1.29.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **ui:** wrap prayer diary filter chips across viewports ([#443](https://github.com/Shir0o/bnpb/issues/443)) ([004d62c](https://github.com/Shir0o/bnpb/commit/004d62c6d043dd0960d5ec8b32f8cf40a431ffb3))
+
 ## [1.29.1](https://github.com/Shir0o/bnpb/compare/v1.29.0...v1.29.1) (2026-12-19)
 
 
