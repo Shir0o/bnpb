@@ -488,6 +488,18 @@ void main() {
 
       await tester.tap(find.text('Answered').first);
       await checkpoint('prayer diary answered filter');
+      final answeredChip = tester.widget<Semantics>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              widget.properties.label?.startsWith('Answered,') == true,
+        ),
+      );
+      expect(
+        answeredChip.properties.selected,
+        isTrue,
+        reason: 'Tapping Answered selects the filter',
+      );
 
       await tester.tap(find.byTooltip('Log prayer request'));
       await checkpoint('log prayer request sheet');
