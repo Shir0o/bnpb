@@ -291,26 +291,20 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
   Widget _buildTabs({required bool loading}) {
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
       decoration: BoxDecoration(
         color: colorScheme.surface,
         border: Border(bottom: BorderSide(color: colorScheme.cardBorder)),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (var i = 0; i < _tabs.length; i++) ...[
-              if (i > 0) const SizedBox(width: 4),
-              _buildTab(
-                _tabs[i].$1,
-                _tabs[i].$2,
-                colorScheme,
-                loading: loading,
-              ),
-            ],
-          ],
-        ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        alignment: WrapAlignment.start,
+        children: [
+          for (final (label, status) in _tabs)
+            _buildTab(label, status, colorScheme, loading: loading),
+        ],
       ),
     );
   }
@@ -356,7 +350,7 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
           onTap: () => setState(() => _filter = status),
           borderRadius: BorderRadius.circular(9),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Row(
