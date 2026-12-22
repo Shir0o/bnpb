@@ -58,6 +58,8 @@ void main() {
     'not sell personal information',
     'github.com/Shir0o/bnpb/issues',
     '45 days',
+    'Selected-contact exports include only',
+    'omit the device identifier',
   ];
   final stale = [
     'Only the encrypted database file is copied',

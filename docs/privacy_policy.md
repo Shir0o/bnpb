@@ -120,6 +120,10 @@ BNPB provides options to keep your data safe across devices:
   explicitly share or move them.
 - **Encrypted archives (.zip)** use AES-256 encryption to protect exported data. 
   You are responsible for the security of the passphrase used for these files.
+- Selected-contact exports include only the chosen contacts' fields and their 
+  related interactions, relationships, prayer requests, and prayer-list 
+  memberships; JSON and encrypted exports omit the device identifier, which 
+  appears only in full backup payloads.
 
 ## Deterministic features
 Recurring routines, follow-up recommendations, and scripture-reference

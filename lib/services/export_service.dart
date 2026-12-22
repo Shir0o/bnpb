@@ -31,6 +31,15 @@ class ExportField {
   final String description;
 }
 
+/// How much related data a JSON/encrypted export payload includes.
+enum ExportScope {
+  /// Only records related to the contacts being exported, with no device id.
+  selectedContacts,
+
+  /// Full backup payload including all prayer requests, lists, and device id.
+  fullBackup,
+}
+
 /// Provides CSV, PDF, JSON, and encrypted archive exports for contacts.
 class ExportService {
   ExportService({this.readDatabase = true});
@@ -131,11 +140,13 @@ class ExportService {
     List<Contact> contacts,
     List<String> fieldIds, {
     List<PrayerList>? prayerLists,
+    ExportScope scope = ExportScope.selectedContacts,
   }) async {
     final payload = await buildFullExportPayload(
       contacts,
       fieldIds,
       prayerLists: prayerLists,
+      scope: scope,
     );
 
     final file = await _createTempFile('contacts_export', 'json');
@@ -149,11 +160,13 @@ class ExportService {
     List<String> fieldIds,
     String passphrase, {
     List<PrayerList>? prayerLists,
+    ExportScope scope = ExportScope.selectedContacts,
   }) async {
     final payload = await buildFullExportPayload(
       contacts,
       fieldIds,
       prayerLists: prayerLists,
+      scope: scope,
     );
 
     final jsonBytes = utf8.encode(jsonEncode(payload));
@@ -252,7 +265,9 @@ class ExportService {
     List<Contact> contacts,
     List<String> fieldIds, {
     List<PrayerList>? prayerLists,
+    ExportScope scope = ExportScope.fullBackup,
   }) async {
+    final isScoped = scope == ExportScope.selectedContacts;
     List<PrayerList> effectivePrayerLists = prayerLists ?? [];
     if (prayerLists == null) {
       try {
@@ -277,6 +292,9 @@ class ExportService {
 
     final activeContacts =
         contacts.where((contact) => contact.deletedAt == null).toList();
+    final selectedContactIds = {
+      for (final contact in activeContacts) contact.id
+    };
     for (final contact in activeContacts) {
       contactList.add(_contactJsonForFields(contact, fieldIds));
 
@@ -310,6 +328,9 @@ class ExportService {
       );
     }
     for (final prayer in allPrayers) {
+      if (isScoped && !prayer.participantIds.any(selectedContactIds.contains)) {
+        continue;
+      }
       if (seenPrayerSyncIds.add(prayer.syncId)) {
         final map = prayer.toMap();
         // Resolve interactionSyncId if linked
@@ -347,13 +368,8 @@ class ExportService {
           .toList();
     }
 
-    // Get Device ID (reuse SyncCoordinator logic)
-    final syncCoordinator = SyncCoordinator(DBHelper());
-    final deviceId = await syncCoordinator.getDeviceId();
-
-    return {
+    final payload = <String, dynamic>{
       'version': 2,
-      'deviceId': deviceId,
       'timestamp': DateTime.now().toUtc().toIso8601String(),
       'integrityCheck': 'valid',
       'contacts': contactList,
@@ -362,11 +378,25 @@ class ExportService {
       'prayedLog': prayedLog,
       'contactPrayedLog': contactPrayedLog,
       'relationships': flatRelationships,
-      'prayerLists': effectivePrayerLists.map((list) {
-        final map = list.toMap();
-        map['contactIds'] = list.contactIds;
-        return map;
-      }).toList(),
+      'prayerLists': [
+        for (final list in effectivePrayerLists)
+          if (!isScoped || list.contactIds.any(selectedContactIds.contains))
+            {
+              ...list.toMap(),
+              'contactIds': isScoped
+                  ? list.contactIds.where(selectedContactIds.contains).toList()
+                  : list.contactIds,
+            },
+      ],
     };
+
+    // Selected-contact exports omit the persistent device identifier; it stays
+    // in full backup payloads only.
+    if (!isScoped) {
+      final syncCoordinator = SyncCoordinator(DBHelper());
+      payload['deviceId'] = await syncCoordinator.getDeviceId();
+    }
+
+    return payload;
   }
 }
