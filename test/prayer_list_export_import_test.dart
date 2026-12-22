@@ -121,6 +121,49 @@ void main() {
       },
     );
 
+    test(
+      'selected-contact export reads only prayers involving chosen contacts',
+      () async {
+        await dbHelper.insertContact(Contact(id: 'c1', firstName: 'Alice'));
+        await dbHelper.insertContact(Contact(id: 'c2', firstName: 'Bob'));
+        await dbHelper.prayerRequestDao.insertPrayerRequest(
+          PrayerRequest(
+            participantIds: const ['c1'],
+            description: 'Alice prayer',
+            status: PrayerRequestStatus.pending,
+            requestedAt: DateTime.utc(2026, 12, 3),
+          ),
+        );
+        await dbHelper.prayerRequestDao.insertPrayerRequest(
+          PrayerRequest(
+            participantIds: const ['c2'],
+            description: 'Bob prayer',
+            status: PrayerRequestStatus.pending,
+            requestedAt: DateTime.utc(2026, 12, 3),
+          ),
+        );
+        await dbHelper.prayerRequestDao.insertPrayerRequest(
+          PrayerRequest(
+            participantIds: const [],
+            description: 'General prayer',
+            status: PrayerRequestStatus.pending,
+            requestedAt: DateTime.utc(2026, 12, 3),
+          ),
+        );
+
+        final payload = await ExportService().buildFullExportPayload(
+          [Contact(id: 'c1', firstName: 'Alice')],
+          const ['firstName'],
+          scope: ExportScope.selectedContacts,
+        );
+
+        final prayers = payload['prayerRequests'] as List;
+        expect(prayers, hasLength(1));
+        expect((prayers.single as Map)['description'], 'Alice prayer');
+        expect(payload.containsKey('deviceId'), isFalse);
+      },
+    );
+
     test('a general prayer survives JSON export and import', () async {
       final prayer = PrayerRequest(
         participantIds: const [],

@@ -7,6 +7,7 @@ import 'package:bnpb/models/contact.dart';
 import 'package:bnpb/models/interaction.dart';
 import 'package:bnpb/models/prayer_list.dart';
 import 'package:bnpb/models/prayer_request.dart';
+import 'package:bnpb/models/relationship.dart';
 import 'package:bnpb/services/export_service.dart';
 import 'package:bnpb/services/passphrase_crypto.dart';
 import 'package:path/path.dart' as p;
@@ -349,6 +350,130 @@ void main() {
         expect(contactJson.containsKey('lastName'), isFalse);
         expect(contactJson.containsKey('nickname'), isFalse);
         expect(contactJson.containsKey('notes'), isFalse);
+      });
+    });
+
+    group('export scoping', () {
+      Contact buildContact() {
+        final now = DateTime.utc(2026, 12, 1);
+        return Contact(
+          id: 'c1',
+          firstName: 'Alice',
+          interactions: [
+            Interaction(
+              id: 1,
+              occurredAt: now,
+              summary: 'Coffee',
+              medium: 'in_person',
+              participantIds: const ['c1', 'c2'],
+            ),
+          ],
+          relationships: [
+            Relationship(
+              id: 1,
+              sourceContactId: 'c1',
+              targetContactId: 'c2',
+              type: 'Friend',
+            ),
+          ],
+          prayerRequests: [
+            PrayerRequest(
+              id: 1,
+              participantIds: const ['c1', 'c2'],
+              description: 'Shared Prayer',
+              status: PrayerRequestStatus.pending,
+              requestedAt: now,
+            ),
+            PrayerRequest(
+              id: 2,
+              participantIds: const [],
+              description: 'General Prayer',
+              status: PrayerRequestStatus.pending,
+              requestedAt: now,
+            ),
+          ],
+        );
+      }
+
+      List<PrayerList> buildPrayerLists() => [
+            PrayerList(
+              id: 'l1',
+              name: 'Shared List',
+              contactIds: const ['c1', 'c2'],
+            ),
+            PrayerList(
+              id: 'l2',
+              name: 'Other List',
+              contactIds: const ['c2'],
+            ),
+          ];
+
+      test('selected-contact payload scopes related records and omits deviceId',
+          () async {
+        final payload =
+            await ExportService(readDatabase: false).buildFullExportPayload(
+          [buildContact()],
+          ['firstName'],
+          prayerLists: buildPrayerLists(),
+          scope: ExportScope.selectedContacts,
+        );
+
+        expect(payload.containsKey('deviceId'), isFalse);
+        expect(payload['interactions'], hasLength(1));
+        expect(payload['relationships'], hasLength(1));
+
+        final prayers = payload['prayerRequests'] as List;
+        expect(prayers, hasLength(1));
+        expect((prayers.single as Map)['description'], 'Shared Prayer');
+
+        final lists = payload['prayerLists'] as List;
+        expect(lists, hasLength(1));
+        final listJson = lists.single as Map;
+        expect(listJson['id'], 'l1');
+        expect(listJson['contactIds'], ['c1']);
+      });
+
+      test('full-backup payload keeps deviceId and all related records',
+          () async {
+        final payload =
+            await ExportService(readDatabase: false).buildFullExportPayload(
+          [buildContact()],
+          ['firstName'],
+          prayerLists: buildPrayerLists(),
+        );
+
+        expect(payload.containsKey('deviceId'), isTrue);
+        expect(payload['prayerRequests'], hasLength(2));
+
+        final lists = payload['prayerLists'] as List;
+        expect(lists, hasLength(2));
+        final sharedList =
+            lists.firstWhere((l) => (l as Map)['id'] == 'l1') as Map;
+        expect(sharedList['contactIds'], ['c1', 'c2']);
+      });
+
+      test('exportJson defaults to the selected-contact scope', () async {
+        final tempRoot =
+            await Directory.systemTemp.createTemp('bnpb_scoped_export');
+        addTearDown(() => tempRoot.delete(recursive: true));
+        PathProviderPlatform.instance = _FakePathProvider(tempRoot.path);
+
+        final file = await ExportService(readDatabase: false).exportJson(
+          [buildContact()],
+          ['firstName'],
+          prayerLists: buildPrayerLists(),
+        );
+        addTearDown(() async {
+          if (await file.parent.exists()) {
+            await file.parent.delete(recursive: true);
+          }
+        });
+
+        final payload =
+            jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+        expect(payload.containsKey('deviceId'), isFalse);
+        expect(payload['prayerRequests'], hasLength(1));
+        expect(payload['prayerLists'], hasLength(1));
       });
     });
   });

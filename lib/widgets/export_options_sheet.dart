@@ -229,6 +229,13 @@ class _ExportOptionsSheetState extends State<ExportOptionsSheet> {
                             );
                           }),
                           const SizedBox(height: 8),
+                          Text(
+                            'JSON and encrypted exports also include these '
+                            'contacts\' interactions, relationships, prayer '
+                            'requests, and prayer-list membership.',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 8),
                           TextField(
                             controller: _passphraseController,
                             enabled: !_isExporting,
