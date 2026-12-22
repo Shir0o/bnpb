@@ -187,6 +187,7 @@ class ReminderService {
         importance: Importance.high,
         priority: Priority.high,
         category: AndroidNotificationCategory.reminder,
+        visibility: NotificationVisibility.private,
       );
       const darwinDetails = DarwinNotificationDetails(
         categoryIdentifier: 'reminder',

@@ -37,6 +37,8 @@
         <h2>Data storage & encryption</h2>
         <ul>
             <li>All contact details, interaction history, prayer requests, and notification preferences are written to an encrypted SQLCipher database.</li>
+            <li>When you mark a prayer request as prayed for, BNPB records the date in the same encrypted database. This log travels with your prayer requests in sync and backups, and nowhere else.</li>
+            <li>When you mark a person on your prayer list as prayed for, BNPB records the date the same way. This log travels with your contacts in sync and backups, and nowhere else.</li>
             <li>The encryption key is generated locally and saved in the device key store via Flutter Secure Storage (e.g., Keychain on iOS/macOS, Keystore on Android). This key never leaves your device.</li>
             <li>If platform secure storage is unavailable, the database key is saved in a private fallback file named <code>.db_key</code> in the app's support directory with owner-only permissions; BNPB uses it only while secure storage is unavailable, migrates it back to the key store once secure storage works again, and “Securely purge all data” overwrites it.</li>
             <li>On-device analytics (such as time investment charts and interaction gaps) are calculated locally from your encrypted data. No usage metrics are transmitted to any external service.</li>
@@ -56,10 +58,19 @@
             <li><strong>Automatic CSV import (optional):</strong> When Google Drive time tracking sync is enabled, BNPB uses <code>drive.readonly</code> to read the newest <code>tempo_records_automatic*.csv</code> or <code>stt_records_automatic*.csv</code> file in your configured time tracking folder (default <code>Time Track</code>). It parses only rows tagged <code>Contact</code> and stages them for review; the CSV stays in your Google Drive and is not uploaded elsewhere. Staged candidates, raw comments, and decisions sync like other data if sync is enabled.</li>
         </ul>
 
+        <h2>Local MCP server (optional, macOS)</h2>
+        <ul>
+            <li><strong>Off by default.</strong> The local Model Context Protocol server runs only when you enable it in Settings, only on this Mac, and only while the app is unlocked. It binds to loopback (<code>127.0.0.1</code>) and is not reachable from the local network or the internet.</li>
+            <li><strong>Authenticated.</strong> Each installation gets a random bearer token kept in the platform secure store. The server rejects missing or wrong tokens, browser origins, non-loopback hosts, and oversized requests.</li>
+            <li><strong>Least privilege.</strong> MCP clients can read the Tempo review queue, stage draft resolutions, dismiss or restore queue candidates, and add, rename, set the nickname, location or stage of, or delete a contact (changes sync like any edit you make). They cannot read or write a contact's email, phone or notes, or write interaction history or prayer data, and staging does not create an Interaction; you apply the drafted batch in BNPB.</li>
+            <li><strong>The client is outside BNPB's boundary.</strong> A local MCP client receives the data you request and may send it to its own model provider, including a cloud AI service. BNPB cannot see or control what that client does with the response. The Settings warning says this before you enable the server.</li>
+            <li><strong>No content logging.</strong> BNPB does not log MCP request bodies, bearer tokens, contact data, or raw Tempo comments.</li>
+        </ul>
+
         <h2>Permissions & Notifications</h2>
         <ul>
             <li><strong>Notifications:</strong> Reminders for follow-ups and prayer updates are managed by the operating system's local notification service.</li>
-            <li><strong>Precise Scheduling (Android):</strong> On Android 12+, we may request the "Exact Alarm" permission. This is used solely to ensure your reminders fire at the precise minute requested.</li>
+            <li><strong>Precise Scheduling (Android):</strong> On Android 12+, we may request the "Exact Alarm" permission. This is used solely to ensure your reminders fire at the precise minute requested, rather than being delayed by system battery-saving measures.</li>
             <li><strong>Biometrics:</strong> If enabled, BNPB uses system-level biometric prompts (Face ID, Touch ID, or Android Biometric) to unlock the app. The app never sees or stores your biometric data.</li>
         </ul>
 
@@ -69,9 +80,12 @@
             <li><strong>Encrypted archives (.zip)</strong> use AES-256 encryption to protect exported data. You are responsible for the security of the passphrase used for these files.</li>
         </ul>
 
+        <h2>Deterministic features (no AI)</h2>
+        <p>Recurring routines, follow-up recommendations, and scripture-reference parsing are computed deterministically on-device from your Interaction history with plain rules and regular expressions. They do not use a language model, embeddings, or any network service, and no data about them leaves the device. BNPB no longer contains any in-app AI: the previous on-device model, cloud API clients, and semantic search were removed, and the local MCP server above is the only way to involve an external model.</p>
+
         <h2>Deletion & retention</h2>
         <ul>
-            <li>The “Securely purge all data” action in Settings overwrites the encrypted database, removes local backups, clears encryption keys (including the sync key and any earlier sync passphrase), overwrites the sync files in a local sync folder (the shared, passphrase-protected key file is left for your other devices), and cancels all scheduled notifications.</li>
+            <li>The “Securely purge all data” action in Settings overwrites the encrypted database, removes local backups, clears encryption keys (including the sync key and any earlier sync passphrase), overwrites the sync files in a local sync folder (the shared, passphrase-protected key file is left for your other devices), removes any leftovers from the removed in-app AI features (provider keys, <code>ai.*</code> preferences, downloaded model files, and the vector index), and cancels all scheduled notifications.</li>
             <li>Deleting a contact hides the contact and its associated history and reminders immediately; the records remain only as soft-delete tombstones for sync until “Securely purge all data” removes them.</li>
         </ul>
 
@@ -86,7 +100,7 @@
         <ul>
             <li><strong>Responsibility:</strong> You are responsible for the data you collect. Ensure you respect the privacy and consent of the individuals in your address book.</li>
             <li><strong>Non-Commercial:</strong> BNPB is a personal tool. Do not sell or commercialize the personal data of others stored within the app.</li>
-            <li><strong>Compliance:</strong> Follow local regulations (such as GDPR or CCPA) regarding personal data management.</li>
+            <li><strong>Compliance:</strong> Follow local regulations (such as GDPR or CCPA) regarding personal data management and the storage of sensitive information.</li>
         </ul>
 
         <h2>Questions & changes</h2>
