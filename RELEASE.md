@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.29.3](https://github.com/Shir0o/bnpb/compare/v1.29.2...v1.29.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **privacy:** hide reminder previews and sync HTML policy ([#448](https://github.com/Shir0o/bnpb/issues/448)) ([fa52a9a](https://github.com/Shir0o/bnpb/commit/fa52a9a084f85ab43ae1ad891bc1c38bd43023b1))
+
 ## [1.29.2](https://github.com/Shir0o/bnpb/compare/v1.29.1...v1.29.2) (2026-12-20)
 
 
