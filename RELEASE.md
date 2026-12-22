@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.29.4](https://github.com/Shir0o/bnpb/compare/v1.29.3...v1.29.4) (2026-12-22)
+
+
+### Bug Fixes
+
+* **privacy:** scope selected-contact exports and document backup behavior (closes [#447](https://github.com/Shir0o/bnpb/issues/447)) ([#450](https://github.com/Shir0o/bnpb/issues/450)) ([eb18346](https://github.com/Shir0o/bnpb/commit/eb18346eaebfee2e005dc45a1aa0c5c33efb7b25))
+
 ## [1.29.3](https://github.com/Shir0o/bnpb/compare/v1.29.2...v1.29.3) (2026-12-22)
 
 
