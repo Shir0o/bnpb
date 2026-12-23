@@ -42,14 +42,17 @@ export async function handleSync(request, env, store) {
 }
 
 async function revokeGrants(helpers) {
-  let revoked = 0;
-  // Always read the first page again: revoking shifts the later ones.
-  for (;;) {
-    const { items } = await helpers.listUserGrants(OWNER);
-    if (!items.length) return revoked;
-    for (const grant of items) await helpers.revokeGrant(grant.id, OWNER);
-    revoked += items.length;
-  }
+  // Listed in full before revoking: KV can keep listing a grant for a while
+  // after it is gone, so listing again until none are left might not end.
+  const ids = [];
+  let cursor;
+  do {
+    const page = await helpers.listUserGrants(OWNER, { cursor });
+    ids.push(...page.items.map((grant) => grant.id));
+    cursor = page.cursor;
+  } while (cursor);
+  for (const id of ids) await helpers.revokeGrant(id, OWNER);
+  return ids.length;
 }
 
 async function body(request) {

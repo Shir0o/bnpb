@@ -26,7 +26,7 @@ export const TOOLS = [
   {
     name: 'search_contacts',
     description:
-      'Find BNPB contacts by name or nickname, optionally limited to a location or stage. Returns id, name, nickname, location and stage. The connector holds no notes, interactions, prayers, email or phone, so it cannot tell whether a contact has any.',
+      'Find BNPB contacts by name or nickname, optionally limited to a location or stage. Returns id, name, nickname, location and stage; "no stage" means the user has not set one. The connector holds no notes, interactions, prayers, email or phone, so it cannot tell whether a contact has any.',
     inputSchema: {
       type: 'object',
       properties: {
