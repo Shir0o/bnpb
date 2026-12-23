@@ -2,6 +2,19 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.30.0](https://github.com/Shir0o/bnpb/compare/v1.29.5...v1.30.0) (2026-12-23)
+
+
+### Features
+
+* **contacts:** review and bulk delete name-only contacts ([#455](https://github.com/Shir0o/bnpb/issues/455)) ([513736b](https://github.com/Shir0o/bnpb/commit/513736b014f71cd9cd451ff1cb61cb959ccf5498))
+* **mcp:** add an optional AI connector ([#457](https://github.com/Shir0o/bnpb/issues/457)) ([6f69169](https://github.com/Shir0o/bnpb/commit/6f69169add6cfa4196b1519646c36cf1c8fb06e7))
+
+
+### Bug Fixes
+
+* **ui:** keep the top app bar pinned while scrolling ([#454](https://github.com/Shir0o/bnpb/issues/454)) ([6bee819](https://github.com/Shir0o/bnpb/commit/6bee8192a16aeaf4129c6482d81c6f79975ae98f))
+
 ## [1.29.5](https://github.com/Shir0o/bnpb/compare/v1.29.4...v1.29.5) (2026-12-23)
 
 
