@@ -17,17 +17,13 @@ void main() {
         ),
       );
 
-      // The AppBar title should be visible.
       expect(find.text('Test'), findsOneWidget);
-
-      // The ClipRect wrapping the animated AppBar should have non-zero height.
-      final clipRect = tester.widget<ClipRect>(find.byType(ClipRect).first);
-      expect(clipRect, isNotNull);
-      final clipRectBox = tester.getRect(find.byType(ClipRect).first);
-      expect(clipRectBox.height, greaterThan(0));
+      expect(tester.getRect(find.byType(AppBar)).height, greaterThan(0));
     });
 
-    testWidgets('hides AppBar when scrolling down', (tester) async {
+    testWidgets('keeps the AppBar pinned while scrolling down and up', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           home: HideOnScrollScaffold(
@@ -40,47 +36,18 @@ void main() {
         ),
       );
 
-      // Verify initially visible.
-      final initialRect = tester.getRect(find.byType(ClipRect).first);
+      final initialRect = tester.getRect(find.byType(AppBar));
       expect(initialRect.height, greaterThan(0));
 
-      // Scroll down significantly.
       await tester.drag(find.byType(ListView), const Offset(0, -500));
       await tester.pumpAndSettle();
+      expect(find.text('Test'), findsOneWidget);
+      expect(tester.getRect(find.byType(AppBar)).height, initialRect.height);
 
-      // The ClipRect height should now be 0 (bar hidden).
-      final hiddenRect = tester.getRect(find.byType(ClipRect).first);
-      expect(hiddenRect.height, equals(0));
-    });
-
-    testWidgets('shows AppBar again when scrolling up', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: HideOnScrollScaffold(
-            appBar: AppBar(title: const Text('Test'), toolbarHeight: 56),
-            body: ListView.builder(
-              itemCount: 100,
-              itemBuilder: (_, i) => ListTile(title: Text('Item $i')),
-            ),
-          ),
-        ),
-      );
-
-      // Scroll down to hide.
-      await tester.drag(find.byType(ListView), const Offset(0, -500));
-      await tester.pumpAndSettle();
-
-      // Confirm hidden.
-      final hiddenRect = tester.getRect(find.byType(ClipRect).first);
-      expect(hiddenRect.height, equals(0));
-
-      // Scroll up.
       await tester.drag(find.byType(ListView), const Offset(0, 200));
       await tester.pumpAndSettle();
-
-      // AppBar should be visible again.
-      final shownRect = tester.getRect(find.byType(ClipRect).first);
-      expect(shownRect.height, greaterThan(0));
+      expect(find.text('Test'), findsOneWidget);
+      expect(tester.getRect(find.byType(AppBar)).height, initialRect.height);
     });
 
     testWidgets('passes through other Scaffold properties', (tester) async {
@@ -100,10 +67,7 @@ void main() {
         ),
       );
 
-      // FAB is present.
       expect(find.byType(FloatingActionButton), findsOneWidget);
-
-      // Background colour is applied to the Scaffold.
       final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
       expect(scaffold.backgroundColor, Colors.red);
     });
@@ -123,7 +87,6 @@ void main() {
       );
 
       expect(find.text('Bottom Nav Bar'), findsOneWidget);
-
       final scaffoldState = tester.state<ScaffoldState>(find.byType(Scaffold));
       expect(scaffoldState.hasDrawer, isTrue);
     });
@@ -138,10 +101,8 @@ void main() {
         ),
       );
 
-      // AppBar is visible.
       expect(find.text('Static'), findsOneWidget);
-      final clipRect = tester.getRect(find.byType(ClipRect).first);
-      expect(clipRect.height, greaterThan(0));
+      expect(tester.getRect(find.byType(AppBar)).height, greaterThan(0));
     });
   });
 }
