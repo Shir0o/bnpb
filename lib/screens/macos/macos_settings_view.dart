@@ -1031,7 +1031,7 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Some local data could not be removed. Try purging again.',
+              'Some data could not be removed. Try purging again.',
             ),
           ),
         );

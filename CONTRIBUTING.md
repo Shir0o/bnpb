@@ -15,7 +15,7 @@ By participating in this project, you agree to abide by our standards of profess
 ## No in-app AI
 - BNPB removed all in-app AI (see `docs/ARCHITECTURE.md`, "No in-app AI"). Do not reintroduce an embedded model, in-app cloud LLM client, or embeddings/semantic index.
 - Features that look "smart" must be deterministic on-device rules (pattern detection, follow-up recommendations, regex scripture parsing).
-- The only model integration is the local MCP server (`lib/services/mcp/`, macOS). Any change to its data boundary must be reflected in `README.md` and `docs/privacy_policy.md` in the same change.
+- The only model integrations are the local MCP server (`lib/services/mcp/`, macOS) and the AI connector (`mcp/` and `lib/services/mcp/ai_connector.dart`). Any change to the data boundary of either must be reflected in `README.md` and `docs/privacy_policy.md` in the same change.
 
 ## Coding Conventions
 - **Lints**: We follow the `flutter_lints` ruleset. Run `flutter analyze` frequently.
