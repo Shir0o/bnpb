@@ -132,6 +132,8 @@ class _HomePageState extends State<HomePage>
 
   bool _isBulkSelectMode = false;
   final Set<String> _selectedContactIds = {};
+  // Name-only contacts under review; null when the list isn't limited to them.
+  Set<String>? _nameOnlyIds;
   Map<PrayerRequestStatus, int> _prayerCounts = {
     for (final status in PrayerRequestStatus.values) status: 0,
   };
@@ -416,6 +418,7 @@ class _HomePageState extends State<HomePage>
 
   Future<List<Contact>> _applyFilters(List<Contact> source) async {
     final query = _searchController.text.trim();
+    final nameOnlyIds = _nameOnlyIds;
 
     List<Contact> baseList;
     if (query.isEmpty) {
@@ -430,6 +433,9 @@ class _HomePageState extends State<HomePage>
       baseList = matches.map((match) => match.contact).toList();
     }
 
+    if (nameOnlyIds != null) {
+      return baseList.where((c) => nameOnlyIds.contains(c.id)).toList();
+    }
     return baseList;
   }
 
@@ -1643,12 +1649,114 @@ class _HomePageState extends State<HomePage>
         ContactService().invalidateContacts();
         await BackupService().exportBackup();
         await _fetchContacts(forceRefresh: true);
-        setState(() {
-          _isBulkSelectMode = false;
-          _selectedContactIds.clear();
-        });
+        _exitBulkSelectMode();
       }, 'Updating locations...');
     }
+  }
+
+  void _exitBulkSelectMode() {
+    final wasReviewing = _nameOnlyIds != null;
+    setState(() {
+      _isBulkSelectMode = false;
+      _selectedContactIds.clear();
+      _nameOnlyIds = null;
+    });
+    if (wasReviewing) _filterContacts();
+  }
+
+  /// Limits the list to name-only contacts and selects them all, so they can
+  /// be looked through before a bulk action.
+  Future<void> _reviewNameOnlyContacts() async {
+    final ids = await _dbHelper.getNameOnlyContactIds();
+    if (!mounted) return;
+    if (ids.isEmpty) {
+      CrispToast.show(context, 'No contacts with only a name.');
+      return;
+    }
+
+    _nameOnlyIds = ids;
+    _searchController.clear();
+    await _filterContacts();
+    if (!mounted) return;
+    setState(() {
+      _isBulkSelectMode = true;
+      _selectedContactIds
+        ..clear()
+        ..addAll(_filteredContacts.map((c) => c.id));
+    });
+  }
+
+  Future<void> _bulkDelete() async {
+    final contacts =
+        _contacts.where((c) => _selectedContactIds.contains(c.id)).toList();
+    if (contacts.isEmpty) return;
+
+    // Checked again here: the selection can hold anyone, and a sync may have
+    // added details since it was made.
+    final nameOnlyIds = await _dbHelper.getNameOnlyContactIds();
+    if (!mounted) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => _BulkDeleteDialog(
+        contacts: contacts,
+        withDetailsCount:
+            contacts.where((c) => !nameOnlyIds.contains(c.id)).length,
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final ids = contacts.map((c) => c.id).toList();
+    try {
+      await _showLoading(() async {
+        await _dbHelper.deleteContacts(ids);
+        try {
+          await ReminderCoordinator().cancelAllForContacts(ids);
+        } catch (error) {
+          // The contacts are already deleted; Undo must stay available.
+          debugPrint('Failed to cancel reminders after bulk delete: $error');
+        }
+        ContactService().invalidateContacts();
+        await _fetchContacts(forceRefresh: true);
+      }, 'Deleting contacts...');
+    } catch (error) {
+      if (!mounted) return;
+      CrispToast.show(context, 'Failed to delete contacts: $error');
+      return;
+    }
+    if (!mounted) return;
+
+    _exitBulkSelectMode();
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Deleted ${_contactCount(ids.length)}'),
+        duration: const Duration(seconds: 10),
+        persist: false,
+        action: SnackBarAction(
+          label: 'UNDO',
+          onPressed: () => _undoBulkDelete(ids),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _undoBulkDelete(List<String> ids) async {
+    try {
+      await _dbHelper.restoreContacts(ids);
+      final reminders = ReminderCoordinator();
+      for (final id in ids) {
+        await reminders.refreshContact(id, silent: true);
+      }
+      await reminders.scheduleReviewPrompts();
+    } catch (error) {
+      if (mounted) {
+        CrispToast.show(context, 'Failed to restore contacts: $error');
+      }
+    }
+    ContactService().invalidateContacts();
+    await _fetchContacts(forceRefresh: true);
   }
 
   Future<void> _openLogInteractionForItem(ReadyToLogSuggestion item) async {
@@ -1832,19 +1940,18 @@ class _HomePageState extends State<HomePage>
                   Icons.close,
                   color: Theme.of(context).colorScheme.iconColor,
                 ),
-                onPressed: () {
-                  setState(() {
-                    _isBulkSelectMode = false;
-                    _selectedContactIds.clear();
-                  });
-                },
+                onPressed: _exitBulkSelectMode,
               ),
-              title: Text(
-                '${_selectedContactIds.length} selected',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: Theme.of(context).colorScheme.onSurface,
+              title: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${_selectedContactIds.length} selected',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
                 ),
               ),
               titleSpacing: 0,
@@ -1888,6 +1995,12 @@ class _HomePageState extends State<HomePage>
                   onPressed:
                       _selectedContactIds.isEmpty ? null : _bulkEditLocation,
                 ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  color: Theme.of(context).colorScheme.error,
+                  tooltip: 'Delete selected',
+                  onPressed: _selectedContactIds.isEmpty ? null : _bulkDelete,
+                ),
                 const SizedBox(width: 14),
               ],
             )
@@ -1927,6 +2040,9 @@ class _HomePageState extends State<HomePage>
                             case _HomeMenuAction.export:
                               _openExportSheet();
                               break;
+                            case _HomeMenuAction.nameOnly:
+                              _reviewNameOnlyContacts();
+                              break;
                           }
                         },
                         itemBuilder: (context) => const [
@@ -1947,6 +2063,16 @@ class _HomePageState extends State<HomePage>
                                 Icon(Icons.upload_rounded, size: 20),
                                 SizedBox(width: 12),
                                 Flexible(child: Text('Export')),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: _HomeMenuAction.nameOnly,
+                            child: Row(
+                              children: [
+                                Icon(Icons.person_outline_rounded, size: 20),
+                                SizedBox(width: 12),
+                                Flexible(child: Text('Name-only contacts')),
                               ],
                             ),
                           ),
@@ -2062,24 +2188,43 @@ class _HomePageState extends State<HomePage>
                         sliver: SliverToBoxAdapter(child: searchSuggestions),
                       )
                     else ...[
-                      SliverPadding(
-                        padding: const EdgeInsets.symmetric(horizontal: 22),
-                        sliver: SliverToBoxAdapter(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _buildTimeTrackerCard(),
-                              _buildReviewAlertCard(),
-                              _buildReadyToLogCard(),
-                              const SizedBox(height: 16),
-                              _buildRecommendationsCard(),
-                              const SizedBox(height: 16),
-                              _buildPrayerInsightsCard(),
-                              const SizedBox(height: 16),
-                            ],
+                      if (_nameOnlyIds != null)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
+                          sliver: SliverToBoxAdapter(
+                            child: Text(
+                              'These contacts have nothing recorded besides a '
+                              'name and location. Untick anyone you want to '
+                              'keep.',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(
+                                    color:
+                                        Theme.of(context).colorScheme.outline,
+                                  ),
+                            ),
+                          ),
+                        )
+                      else
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(horizontal: 22),
+                          sliver: SliverToBoxAdapter(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _buildTimeTrackerCard(),
+                                _buildReviewAlertCard(),
+                                _buildReadyToLogCard(),
+                                const SizedBox(height: 16),
+                                _buildRecommendationsCard(),
+                                const SizedBox(height: 16),
+                                _buildPrayerInsightsCard(),
+                                const SizedBox(height: 16),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
                       if (groupedEntries.isNotEmpty)
                         SliverPadding(
                           padding: const EdgeInsets.symmetric(horizontal: 22),
@@ -2091,14 +2236,20 @@ class _HomePageState extends State<HomePage>
                               final entry = groupedEntries[index];
                               final location = entry.key;
                               final contactsInLocation = entry.value;
-                              final isExpanded = _expandedLocations.contains(
-                                location,
-                              );
+                              // Every group starts open during a name-only
+                              // review, without touching the saved state.
+                              final isReviewing = _nameOnlyIds != null;
+                              final isExpanded = isReviewing ||
+                                  _expandedLocations.contains(location);
 
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 12),
                                 child: SmoothExpansionTile(
-                                  key: PageStorageKey<String>(location),
+                                  key: PageStorageKey<String>(
+                                    isReviewing
+                                        ? 'name-only:$location'
+                                        : location,
+                                  ),
                                   tilePadding: EdgeInsets.zero,
                                   title: Row(
                                     mainAxisSize: MainAxisSize.min,
@@ -2154,6 +2305,7 @@ class _HomePageState extends State<HomePage>
                                   ),
                                   curve: Curves.fastOutSlowIn,
                                   onExpansionChanged: (isExpanded) {
+                                    if (isReviewing) return;
                                     if (isExpanded) {
                                       setState(() {
                                         // Optimization: Expanded locations immediately display contacts since data
@@ -2285,4 +2437,67 @@ class _HomePageState extends State<HomePage>
   }
 }
 
-enum _HomeMenuAction { backup, export }
+enum _HomeMenuAction { backup, export, nameOnly }
+
+String _contactCount(int count) =>
+    count == 1 ? '1 contact' : '$count contacts';
+
+/// Names everyone a bulk delete would remove, and warns when the selection
+/// includes people with something recorded. Pops true only on Delete.
+class _BulkDeleteDialog extends StatelessWidget {
+  const _BulkDeleteDialog({
+    required this.contacts,
+    required this.withDetailsCount,
+  });
+
+  final List<Contact> contacts;
+  final int withDetailsCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      scrollable: true,
+      title: Text('Delete ${_contactCount(contacts.length)}?'),
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (withDetailsCount > 0) ...[
+            Text(
+              withDetailsCount == 1
+                  ? '1 of them has more than a name: notes, prayers, '
+                      'interactions or other details.'
+                  : '$withDetailsCount of them have more than a name: notes, '
+                      'prayers, interactions or other details.',
+              style: TextStyle(
+                color: colorScheme.error,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          const Text(
+            'This also removes them from your synced devices. You can undo it '
+            'for 10 seconds.',
+          ),
+          const SizedBox(height: 12),
+          Text(contacts.map((c) => c.displayName).join(', ')),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: colorScheme.error,
+            foregroundColor: colorScheme.onError,
+          ),
+          onPressed: () => Navigator.pop(context, true),
+          child: Text('Delete ${contacts.length}'),
+        ),
+      ],
+    );
+  }
+}

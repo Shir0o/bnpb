@@ -11,6 +11,7 @@ import 'package:bnpb/widgets/people_card.dart';
 import 'package:bnpb/models/contact.dart';
 import 'package:bnpb/models/prayer_request.dart';
 import 'package:bnpb/services/google_drive_service.dart';
+import 'package:bnpb/services/reminder_coordinator.dart';
 import 'package:bnpb/services/reminder_service.dart';
 import 'package:bnpb/services/security_service.dart';
 import 'package:bnpb/services/backup_service.dart';
@@ -25,9 +26,28 @@ class MockSecurityService extends Mock implements SecurityService {}
 
 class MockBackupService extends Mock implements BackupService {}
 
+class MockReminderCoordinator extends Mock implements ReminderCoordinator {}
+
 class FakeDBHelper extends MockDBHelper {
   final List<Contact> contacts = [];
   final List<Contact> updatedContacts = [];
+  final List<Contact> deletedContacts = [];
+  Set<String> nameOnlyIds = {};
+
+  @override
+  Future<Set<String>> getNameOnlyContactIds() async => nameOnlyIds;
+
+  @override
+  Future<void> deleteContacts(List<String> ids) async {
+    deletedContacts.addAll(contacts.where((c) => ids.contains(c.id)));
+    contacts.removeWhere((c) => ids.contains(c.id));
+  }
+
+  @override
+  Future<void> restoreContacts(List<String> ids) async {
+    contacts.addAll(deletedContacts.where((c) => ids.contains(c.id)));
+    deletedContacts.removeWhere((c) => ids.contains(c.id));
+  }
 
   @override
   Future<List<Contact>> getContacts({
@@ -56,9 +76,11 @@ void main() {
   late MockReminderService mockReminderService;
   late MockSecurityService mockSecurityService;
   late MockBackupService mockBackupService;
+  late MockReminderCoordinator mockReminders;
   late FakeDBHelper fakeDbHelper;
 
   setUpAll(() {
+    registerFallbackValue(<String>[]);
     FlutterSecureStorage.setMockInitialValues({});
   });
 
@@ -88,7 +110,16 @@ void main() {
     mockBackupService = MockBackupService();
     when(() => mockBackupService.exportBackup()).thenAnswer((_) async => null);
 
+    mockReminders = MockReminderCoordinator();
+    when(
+      () => mockReminders.refreshContact(any(), silent: any(named: 'silent')),
+    ).thenAnswer((_) async {});
+    when(() => mockReminders.cancelAllForContacts(any()))
+        .thenAnswer((_) async {});
+    when(() => mockReminders.scheduleReviewPrompts()).thenAnswer((_) async {});
+
     fakeDbHelper = FakeDBHelper();
+    ReminderCoordinator.overrideForTest(mockReminders);
     GoogleDriveService.overrideForTest(mockGoogleDriveService);
     ReminderService.overrideForTest(mockReminderService);
     SecurityService.overrideForTest(mockSecurityService);
@@ -97,6 +128,7 @@ void main() {
   });
 
   tearDown(() {
+    ReminderCoordinator.resetTestOverride();
     GoogleDriveService.resetTestOverride();
     ReminderService.resetTestOverride();
     SecurityService.resetTestOverride();
@@ -213,4 +245,145 @@ void main() {
       expect(fakeDbHelper.updatedContacts[1].location, 'Paris');
     },
   );
+
+  group('bulk delete', () {
+    Finder card(String id) => find.byWidgetPredicate(
+          (widget) => widget is PeopleCard && widget.contact.id == id,
+        );
+
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
+
+    Future<void> openHome(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      Contact contact(String id, String firstName, String location,
+              {String? notes}) =>
+          Contact(
+            id: id,
+            firstName: firstName,
+            location: location,
+            notes: notes,
+            updatedAt: DateTime(2026),
+          );
+      fakeDbHelper.contacts.addAll([
+        contact('plain1', 'Alpha', 'Paris'),
+        contact('plain2', 'Bravo', 'Rome'),
+        contact('noted', 'Charlie', 'Paris', notes: 'Likes tea'),
+      ]);
+      fakeDbHelper.nameOnlyIds = {'plain1', 'plain2'};
+
+      await tester.pumpWidget(const MaterialApp(home: HomePage()));
+      await settle(tester);
+    }
+
+    Future<void> startReview(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('More options'));
+      await settle(tester);
+      await tester.tap(find.text('Name-only contacts'));
+      await settle(tester);
+    }
+
+    testWidgets('the review lists and selects only name-only contacts', (
+      tester,
+    ) async {
+      await openHome(tester);
+      await startReview(tester);
+
+      expect(find.text('2 selected'), findsOneWidget);
+      expect(card('plain1'), findsOneWidget);
+      expect(card('plain2'), findsOneWidget);
+      expect(card('noted'), findsNothing);
+
+      // Select All stays within the review.
+      await tester.tap(find.byTooltip('Select All'));
+      await settle(tester);
+      expect(find.text('2 selected'), findsOneWidget);
+
+      // Closing brings the full list back with nothing selected.
+      await tester.tap(find.byIcon(Icons.close));
+      await settle(tester);
+      expect(find.text('Contacts'), findsOneWidget);
+      await tester.tap(find.text('Paris').first);
+      await settle(tester);
+      expect(card('noted'), findsOneWidget);
+      expect(fakeDbHelper.deletedContacts, isEmpty);
+    });
+
+    testWidgets('nothing is deleted without confirming', (tester) async {
+      await openHome(tester);
+      await startReview(tester);
+
+      await tester.tap(find.byTooltip('Delete selected'));
+      await settle(tester);
+      expect(find.text('Delete 2 contacts?'), findsOneWidget);
+      expect(find.text('Alpha, Bravo'), findsOneWidget);
+      expect(find.textContaining('more than a name'), findsNothing);
+
+      await tester.tap(find.text('Cancel'));
+      await settle(tester);
+      expect(fakeDbHelper.deletedContacts, isEmpty);
+      expect(find.text('2 selected'), findsOneWidget);
+    });
+
+    testWidgets('deletes the ticked contacts and undo restores them', (
+      tester,
+    ) async {
+      await openHome(tester);
+      await startReview(tester);
+
+      // Untick one to keep it.
+      await tester.tap(card('plain2'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Delete selected'));
+      await settle(tester);
+      await tester.tap(find.text('Delete 1'));
+      await settle(tester);
+
+      expect(fakeDbHelper.contacts.map((c) => c.id), ['plain2', 'noted']);
+      verify(() => mockReminders.cancelAllForContacts(['plain1'])).called(1);
+      expect(find.text('Contacts'), findsOneWidget);
+      expect(find.text('Deleted 1 contact'), findsOneWidget);
+
+      await tester.tap(find.text('UNDO'));
+      await settle(tester);
+      expect(
+        fakeDbHelper.contacts.map((c) => c.id).toSet(),
+        {'plain1', 'plain2', 'noted'},
+      );
+      verify(() => mockReminders.refreshContact('plain1', silent: true))
+          .called(1);
+      expect(find.text('Deleted 1 contact'), findsNothing);
+    });
+
+    testWidgets('warns when the selection has recorded details', (
+      tester,
+    ) async {
+      await openHome(tester);
+      await tester.tap(find.text('Paris').first);
+      await settle(tester);
+      await tester.longPress(card('noted'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Select All'));
+      await settle(tester);
+
+      await tester.tap(find.byTooltip('Delete selected'));
+      await settle(tester);
+      expect(find.text('Delete 3 contacts?'), findsOneWidget);
+      expect(
+        find.textContaining('1 of them has more than a name'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await settle(tester);
+      expect(fakeDbHelper.deletedContacts, isEmpty);
+    });
+  });
 }

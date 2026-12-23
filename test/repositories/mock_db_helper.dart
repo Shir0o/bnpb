@@ -132,6 +132,15 @@ class MockDBHelper implements DBHelper {
   Future<int> deleteContact(String id) => throw UnimplementedError();
 
   @override
+  Future<void> deleteContacts(List<String> ids) => throw UnimplementedError();
+
+  @override
+  Future<void> restoreContacts(List<String> ids) => throw UnimplementedError();
+
+  @override
+  Future<Set<String>> getNameOnlyContactIds() => throw UnimplementedError();
+
+  @override
   Future<void> deleteInteraction(int id) => throw UnimplementedError();
 
   @override

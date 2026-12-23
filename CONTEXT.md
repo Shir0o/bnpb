@@ -50,6 +50,10 @@ _Avoid_: Pending import, draft resolution
 A person tracked in BNPB containing biographical details, custom fields, and relational interactions.
 _Avoid_: User, lead, profile
 
+**Name-only contact**:
+A Contact with nothing recorded besides a name and, optionally, a location: no details, notes, stage, history, prayers, relationships, or pending review. Home can list these for review and bulk deletion.
+_Avoid_: Empty contact, blank contact
+
 **Interaction**:
 A logged engagement between the user and a Contact (e.g. coffee, call, meeting) with an optional timestamp, duration, and notes.
 _Avoid_: Event, activity, transaction

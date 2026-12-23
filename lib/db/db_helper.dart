@@ -1078,6 +1078,12 @@ class DBHelper {
   Future<void> updateContact(Contact contact) =>
       contactDao.updateContact(contact);
   Future<int> deleteContact(String id) => contactDao.deleteContact(id);
+  Future<void> deleteContacts(List<String> ids) =>
+      contactDao.deleteContacts(ids);
+  Future<void> restoreContacts(List<String> ids) =>
+      contactDao.restoreContacts(ids);
+  Future<Set<String>> getNameOnlyContactIds() =>
+      contactDao.getNameOnlyContactIds();
   Future<List<String>> getDistinctLocations() =>
       contactDao.getDistinctLocations();
 
