@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -461,8 +460,8 @@ class AiConnector {
   static Future<void> _quietly(Future<void> Function() action) async {
     try {
       await action();
-    } catch (error) {
-      debugPrint('AI connector: reminders not updated (${error.runtimeType})');
+    } catch (_) {
+      // Code in this folder never logs; see mcp_no_leak_test.dart.
     }
   }
 
