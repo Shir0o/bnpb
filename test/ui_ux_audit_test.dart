@@ -569,6 +569,21 @@ void main() {
       // ---------------------------------------------------------------
       await tapTab(Icons.insights_outlined, 'analytics tab');
 
+      if (size == const Size(320, 568) && textScale == 1.6) {
+        // Both headline metric tiles must match height when a label wraps.
+        final metricTiles = find.byWidgetPredicate(
+          (widget) => widget.runtimeType.toString() == '_MetricTile',
+        );
+        expect(metricTiles, findsNWidgets(2));
+        final firstHeight = tester.getSize(metricTiles.at(0)).height;
+        final secondHeight = tester.getSize(metricTiles.at(1)).height;
+        expect(
+          secondHeight,
+          firstHeight,
+          reason: 'Headline metric tiles must have equal height',
+        );
+      }
+
       final analyticsScrollable = find
           .descendant(
             of: find.byType(AnalyticsPage),
