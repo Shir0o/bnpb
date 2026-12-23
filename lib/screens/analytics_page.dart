@@ -362,34 +362,37 @@ class _AnalyticsPageState extends State<AnalyticsPage>
             ),
           ),
         ),
-        Row(
-          children: [
-            Expanded(
-              child: _MetricTile(
-                label: 'Interactions',
-                value: summary.totalInteractions.toString(),
-                icon: Icons.chat_bubble_outline_rounded,
-                // Fixed near-black tile (matches --ai-card) with fixed
-                // white/accent contents in both themes, per the design.
-                backgroundColor: colorScheme.aiCardBg,
-                valueColor: Colors.white,
-                labelColor: const Color(0xFF94A49B),
-                iconColor: const Color(0xFF5FE0A0),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _MetricTile(
+                  label: 'Interactions',
+                  value: summary.totalInteractions.toString(),
+                  icon: Icons.chat_bubble_outline_rounded,
+                  // Fixed near-black tile (matches --ai-card) with fixed
+                  // white/accent contents in both themes, per the design.
+                  backgroundColor: colorScheme.aiCardBg,
+                  valueColor: Colors.white,
+                  labelColor: const Color(0xFF94A49B),
+                  iconColor: const Color(0xFF5FE0A0),
+                ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _MetricTile(
-                label: 'Minutes invested',
-                value: summary.totalMinutes.toString(),
-                icon: Icons.timer_outlined,
-                backgroundColor: colorScheme.primary,
-                valueColor: Colors.white,
-                labelColor: const Color(0xFFBFE6D1),
-                iconColor: const Color(0xFFC7F0DA),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _MetricTile(
+                  label: 'Minutes invested',
+                  value: summary.totalMinutes.toString(),
+                  icon: Icons.timer_outlined,
+                  backgroundColor: colorScheme.primary,
+                  valueColor: Colors.white,
+                  labelColor: const Color(0xFFBFE6D1),
+                  iconColor: const Color(0xFFC7F0DA),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
