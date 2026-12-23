@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.29.5](https://github.com/Shir0o/bnpb/compare/v1.29.4...v1.29.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ui:** equalize analytics headline metric tile heights ([#452](https://github.com/Shir0o/bnpb/issues/452)) ([ffd0a6d](https://github.com/Shir0o/bnpb/commit/ffd0a6dc8ac0e6e3efc09c3b9d2c95fb5907a9bb))
+
 ## [1.29.4](https://github.com/Shir0o/bnpb/compare/v1.29.3...v1.29.4) (2026-12-22)
 
 
