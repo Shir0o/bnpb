@@ -23,6 +23,12 @@ while offering analytics and export tooling.
   (macOS) lets a user-chosen external MCP client read the Tempo review
   queue, stage drafts, and add or edit contacts (never email, phone or notes); the app can guarantee the local transport only, not what that
   client does with the response.
+- An optional AI connector (Settings → AI connector, off by default) publishes
+  contacts' names, nicknames, places and stages to a Cloudflare Worker you
+  deploy yourself, so an AI app such as Claude can look people up and queue
+  changes. It never publishes notes, interactions, prayers, relationships,
+  email or phone, and no change applies until you review it in BNPB. See
+  [mcp/README.md](mcp/README.md).
 - With Google Drive sync on, BNPB checks and uploads to your Drive sync folder
   about every 10 seconds while the app is open in the foreground, and never in
   the background. Data goes only to your own Google Drive.

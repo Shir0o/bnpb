@@ -55,11 +55,16 @@ scripture-ref fallback). What remains is deterministic:
   features; purge-all (`SecurityService.secureDeleteAllData`) forces the
   same sweep. It never touches user data.
 
-The only way to involve a model is the optional local MCP server
+There are two ways to involve a model, both optional. One is the local MCP server
 (macOS, `lib/services/mcp/`): a loopback, token-authenticated server the
 user's own external MCP client talks to. See `docs/privacy_policy.md`
 for the boundary — BNPB controls the local transport only, and the
 chosen client may forward returned data to its own model provider.
+
+The other is the AI connector: a Cloudflare Worker (`mcp/`) the user deploys in
+their own account. `AiConnector` publishes a snapshot of contact names,
+nicknames, places and stages to it, and applies the changes an AI app queued
+there once the user has reviewed them. See `docs/adr/0009-ai-connector.md`.
 
 ## Sync Architecture
 The system is designed for multi-device sync:

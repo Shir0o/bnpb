@@ -1,0 +1,38 @@
+name = "bnpb-mcp"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+# OAuth registrations and tokens. No id: `wrangler deploy` creates the
+# namespace on first deploy and keeps it linked afterwards.
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+
+# The published contacts and the queue of changes, encrypted. A Durable Object
+# handles one write at a time, so changes queued together are never lost.
+[[durable_objects.bindings]]
+name = "STORE"
+class_name = "BnpbStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BnpbStore"]
+
+# Password attempts on the consent screen, per client IP.
+[[ratelimits]]
+name = "CONSENT_LIMIT"
+namespace_id = "27891"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+# Request logs would record who connects and when; nothing here needs them.
+[observability]
+enabled = false
+
+# Secrets (never in this file):
+#   npx wrangler secret put MCP_ACCESS_PASSWORD  # consent screen, 12+ characters
+#   npx wrangler secret put BNPB_SYNC_TOKEN      # the app's token, 32+ characters
