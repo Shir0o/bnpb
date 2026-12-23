@@ -5,8 +5,9 @@
 ## Overview
 BNPB is designed with a "local-first" philosophy. Your contact insights, 
 interaction history, and personal reflections are stored and processed entirely 
-on your device. No data is uploaded to remote servers for processing, and the 
-developers have no access to your information.
+on your device. No data is uploaded to remote servers for processing unless you
+turn on the optional AI connector described below, and the developers have no
+access to your information.
 
 ## Data storage & encryption
 - All contact details, interaction history, prayer requests, and notification
@@ -105,6 +106,30 @@ BNPB provides options to keep your data safe across devices:
 - **No content logging.** BNPB does not log MCP request bodies, bearer tokens,
   contact data, or raw Tempo comments.
 
+## AI connector (optional)
+- **Off by default.** The AI connector does nothing until you deploy it in your
+  own Cloudflare account, enter its address and token in Settings, and confirm
+  what will be sent.
+- **What leaves your device:** the name, nickname, place and stage of every
+  contact, with a random contact ID. **What never does:** notes, interactions,
+  prayers, relationships, email and phone.
+- **When it is sent:** when you turn the connector on, when you tap "Publish
+  again", and after you apply changes. Never in the background.
+- **Where it is kept:** in the Cloudflare Worker you own, encrypted with a key
+  derived from your sync token. The Worker needs that token to answer an AI
+  app, so anyone who controls your Cloudflare account could read the data. The
+  Worker keeps no request logs.
+- **Who can read it:** AI apps you connect with your access password. The AI
+  app receives the data it asks for and may send it to its own model provider.
+  BNPB cannot see or control what that app does with it.
+- **Changes need your review.** An AI app can only queue additions, edits and
+  deletions of those same fields. Nothing changes in BNPB until you apply it in
+  Settings.
+- **Turning it off** erases the published contacts and the queued changes and
+  disconnects every AI app. Cloudflare may keep recovery copies of the
+  encrypted storage for up to 30 days. If the connector cannot be reached, BNPB
+  tells you, and you can delete the Worker in Cloudflare instead.
+
 ## Permissions & Notifications
 - **Notifications:** Reminders for follow-ups and prayer updates are managed by the 
   operating system's local notification service.
@@ -132,8 +157,8 @@ history with plain rules and regular expressions. They do not use a
 language model, embeddings, or any network service, and no data about
 them leaves the device. BNPB no longer contains any in-app AI: the
 previous on-device model, cloud API clients, and semantic search were
-removed, and the local MCP server above is the only way to involve an
-external model.
+removed, and the local MCP server and AI connector above are the only ways to
+involve an external model.
 
 ## Deletion & retention
 - The “Securely purge all data” action in Settings overwrites the encrypted 
@@ -143,7 +168,9 @@ external model.
   devices), removes any 
   leftovers from the removed in-app AI features (provider keys, `ai.*` 
   preferences, downloaded model files, and the vector index), and cancels 
-  all scheduled notifications.
+  all scheduled notifications. If the AI connector is on, it is turned off and
+  its published copy erased; when it cannot be reached, BNPB says the purge is
+  not complete so you can try again.
 - Deleting a contact hides the contact and its associated history and
   reminders immediately; the records remain only as soft-delete tombstones
   for sync until “Securely purge all data” removes them.
@@ -155,8 +182,8 @@ external model.
 - You can access, correct, export, or delete your data directly in the app.
   Deleting a contact hides it and its history immediately; “Securely purge all
   data” removes the local database, backups, keys, and local sync files.
-  Because the data is on your devices and in your own Google Drive, the
-  developer cannot access or delete it for you.
+  Because the data is on your devices, in your own Google Drive and, if you
+  use the AI connector, in your own Cloudflare account, the developer cannot access or delete it for you.
 - If you are a California resident, you have the right to know what personal
   information is collected, to correct or delete it, to opt out of its sale or
   sharing (we do neither), and not to be discriminated against for exercising

@@ -1,6 +1,6 @@
 # BNPB Domain Context & Glossary
 
-BNPB is an offline-first personal relationship companion built with Flutter. It helps users maintain relational context, reminders, prayer requests, and interaction histories while preserving strict user privacy with on-device encryption. BNPB contains no in-app AI; an optional local MCP server exposes read/stage access (plus name-only contact creation) to a user-chosen external MCP client.
+BNPB is an offline-first personal relationship companion built with Flutter. It helps users maintain relational context, reminders, prayer requests, and interaction histories while preserving strict user privacy with on-device encryption. BNPB contains no in-app AI; an optional local MCP server exposes read/stage access (plus name-only contact creation) to a user-chosen external MCP client, and an optional AI connector lets one read contacts' names, places and stages from the user's own Cloudflare Worker.
 
 ## Language
 
@@ -34,6 +34,14 @@ _Avoid_: Local cache, unencrypted DB
 **Local MCP server**:
 The app-hosted loopback server (macOS, behind the unlock gate) that serves a user-chosen external MCP client read and stage-draft tools over the Tempo review queue, plus `create_contact` for name-only contacts a staged row needs. It never holds the database key or opens the database, never edits or deletes contacts, and staging never writes relationship history.
 _Avoid_: Cloud AI, in-app AI, embedded model
+
+**AI connector**:
+The optional, off-by-default Cloudflare Worker (`mcp/`) the user deploys in their own account, plus the Settings screen that talks to it. BNPB publishes a snapshot of names, nicknames, places and stages; an AI app reads it and queues changes. Distinct from the Local MCP server, which never leaves the Mac.
+_Avoid_: Cloud sync, cloud backup
+
+**Queued change**:
+An addition, edit or deletion of a Contact that an AI app asked for through the AI connector. It waits outside BNPB and does nothing until the user reviews and applies it in Settings.
+_Avoid_: Pending import, draft resolution
 
 
 ### Core Domain

@@ -15,6 +15,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 import '../constants/storage.dart';
 import '../db/db_helper.dart';
 import 'ai_removal_cleanup.dart';
+import 'mcp/ai_connector.dart';
 import 'pbkdf2.dart';
 import 'sync_crypto.dart';
 import 'temp_artifact_cleanup.dart';
@@ -461,6 +462,14 @@ class SecurityService {
     );
 
     var complete = true;
+
+    // Erase what the AI connector published while its settings still exist.
+    // If it can't be reached they stay, so purging again can finish the job.
+    try {
+      await AiConnector().turnOff();
+    } catch (_) {
+      complete = false;
+    }
 
     // 2. Clear credentials from secure storage first.
     await _secureStorage.delete(key: _dbKeyStorageKey);

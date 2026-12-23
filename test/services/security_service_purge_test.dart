@@ -155,6 +155,20 @@ void main() {
     expect(await unrelated.exists(), isTrue);
   });
 
+  test('purge is not complete while the AI connector may hold a copy',
+      () async {
+    // Requests fail under the test binding, as when the connector is offline.
+    secure['connector_url'] = 'https://bnpb.example.com';
+    secure['connector_sync_token'] = 'test-sync-token-0123456789-0123456789';
+
+    expect(await SecurityService().secureDeleteAllData(), isFalse);
+
+    // Kept, so purging again can still erase the published copy.
+    expect(secure.containsKey('connector_url'), isTrue);
+    expect(secure.containsKey('connector_sync_token'), isTrue);
+    expect(secure.containsKey('sync_key_v2'), isFalse);
+  });
+
   test('purge also drops the sync key and state held in memory', () async {
     final sync = SyncService()
       ..syncCoordinator = (SyncCoordinator(DBHelper())

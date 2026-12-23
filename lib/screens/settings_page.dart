@@ -31,6 +31,7 @@ import '../widgets/time_tracker_staging_sheet.dart';
 import '../widgets/export_options_sheet.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/sync_encryption_flows.dart';
+import 'ai_connector_page.dart';
 import 'notification_settings_page.dart';
 import 'privacy_policy_page.dart';
 import 'recurring_routines_page.dart';
@@ -292,6 +293,21 @@ class _SettingsPageState extends State<SettingsPage>
                   title: const Text('Export options'),
                   subtitle: const Text('CSV, PDF, JSON, or encrypted archive'),
                   onTap: _isPurging ? null : _openExportOptions,
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                ListTile(
+                  leading: const Icon(Icons.hub_outlined),
+                  title: const Text('AI connector'),
+                  subtitle: const Text(
+                    'Let an AI app look up contacts and suggest changes',
+                  ),
+                  onTap: _isPurging
+                      ? null
+                      : () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const AiConnectorPage(),
+                            ),
+                          ),
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 ListTile(
@@ -1415,7 +1431,7 @@ class _SettingsPageState extends State<SettingsPage>
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Some local data could not be removed. Try purging again.',
+              'Some data could not be removed. Try purging again.',
             ),
           ),
         );
