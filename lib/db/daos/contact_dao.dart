@@ -242,4 +242,97 @@ class ContactDao extends BaseDao {
       whereArgs: [id],
     );
   }
+
+  /// Soft-deletes every contact in [ids], all or none. Same tombstone as
+  /// [deleteContact], so the deletions sync.
+  Future<void> deleteContacts(List<String> ids) =>
+      _setDeletedAt(ids, DateTime.now().toUtc().toIso8601String());
+
+  /// Clears the tombstone on every contact in [ids]. The newer `updatedAt`
+  /// makes the restore win over the deletion on other devices.
+  Future<void> restoreContacts(List<String> ids) => _setDeletedAt(ids, null);
+
+  Future<void> _setDeletedAt(List<String> ids, String? deletedAt) async {
+    final db = await database;
+    final updatedAt = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      for (final id in ids) {
+        await txn.update(
+          'contacts',
+          {'deletedAt': deletedAt, 'updatedAt': updatedAt},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+    });
+  }
+
+  /// Ids of the active name-only contacts: nothing recorded besides a name
+  /// and, optionally, a location. Used to offer contacts for deletion, so
+  /// every table that can reference a contact is checked, and anything
+  /// uncertain counts as recorded.
+  Future<Set<String>> getNameOnlyContactIds() async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT c.id FROM contacts c
+      WHERE c.deletedAt IS NULL
+        AND TRIM(COALESCE(c.nickname, '')) = ''
+        AND TRIM(COALESCE(c.email, '')) = ''
+        AND TRIM(COALESCE(c.phone, '')) = ''
+        AND TRIM(COALESCE(c.notes, '')) = ''
+        AND TRIM(COALESCE(c.stage, '')) = ''
+        AND NOT EXISTS (
+          SELECT 1 FROM meet_contexts mc
+          WHERE mc.contactId = c.id
+            AND TRIM(COALESCE(mc.firstMeetingNotes, '')) != ''
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM interaction_participants ip
+          JOIN interactions i ON i.id = ip.interactionId
+          WHERE ip.contactId = c.id AND i.deletedAt IS NULL
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM prayer_requests pr
+          WHERE pr.contactId = c.id AND pr.deletedAt IS NULL
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM prayer_request_participants prp
+          JOIN prayer_requests pr ON pr.id = prp.prayerRequestId
+          WHERE prp.contactId = c.id AND pr.deletedAt IS NULL
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_prayed_log cp
+          WHERE cp.contactId = c.id AND cp.deletedAt IS NULL
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM prayer_list_members m
+          JOIN prayer_lists l ON l.id = m.listId
+          WHERE m.contactId = c.id AND l.deletedAt IS NULL
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM relationships r
+          WHERE r.sourceContactId = c.id OR r.targetContactId = c.id
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM stage_moves sm
+          WHERE sm.contactId = c.id AND sm.deletedAt IS NULL
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM notification_preferences np
+          WHERE np.scopeType = 'contact' AND np.scopeId = c.id
+        )
+        -- Time tracking rows still waiting for review.
+        AND NOT EXISTS (
+          SELECT 1 FROM candidate_interactions ci
+          WHERE ci.status IN ('pending', 'drafted')
+            AND INSTR(ci.matchedContactIds, '"' || c.id || '"') > 0
+        )
+        -- Saved recurring log patterns list their regular participants here.
+        AND NOT EXISTS (
+          SELECT 1 FROM app_state s
+          WHERE INSTR(s.value, '"' || c.id || '"') > 0
+        )
+    ''');
+    return {for (final row in rows) row['id'] as String};
+  }
 }

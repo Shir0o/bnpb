@@ -88,6 +88,15 @@ class ReminderCoordinator {
     await scheduleReviewPrompts();
   }
 
+  /// Cancels every reminder for each of [contactIds], rebuilding the review
+  /// prompts once instead of once per contact.
+  Future<void> cancelAllForContacts(Iterable<String> contactIds) async {
+    for (final contactId in contactIds) {
+      await _reminderService.cancelAllForContact(contactId);
+    }
+    await scheduleReviewPrompts();
+  }
+
   /// Synchronises reminders tied to an [interaction].
   Future<void> syncInteractionReminder(
     Contact contact,
