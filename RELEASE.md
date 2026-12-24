@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.31.0](https://github.com/Shir0o/bnpb/compare/v1.30.1...v1.31.0) (2026-12-24)
+
+
+### Features
+
+* remove unused features ([#460](https://github.com/Shir0o/bnpb/issues/460)) ([d967f9e](https://github.com/Shir0o/bnpb/commit/d967f9e388ba91a6b89d2c5e8ecb0623fbc0905b))
+
 ## [1.30.1](https://github.com/Shir0o/bnpb/compare/v1.30.0...v1.30.1) (2026-12-24)
 
 
