@@ -73,17 +73,3 @@ class SecureAppStateStore {
     }
   }
 }
-
-/// Shared encrypted store for dismissed relationship insights. Both the mobile
-/// and macOS analytics views write the same key through it.
-class AnalyticsInsightStore {
-  const AnalyticsInsightStore();
-
-  static const String key = 'analytics.insights.dismissed';
-
-  Future<Set<String>> loadDismissed() async =>
-      (await SecureAppStateStore().readStringList(key)).toSet();
-
-  Future<void> saveDismissed(Set<String> ids) =>
-      SecureAppStateStore().writeStringList(key, ids.toList());
-}

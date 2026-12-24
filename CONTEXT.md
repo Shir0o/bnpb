@@ -51,7 +51,7 @@ A person tracked in BNPB containing biographical details, custom fields, and rel
 _Avoid_: User, lead, profile
 
 **Name-only contact**:
-A Contact with nothing recorded besides a name and, optionally, a location: no details, notes, stage, history, prayers, relationships, or pending review. Home can list these for review and bulk deletion.
+A Contact with nothing recorded besides a name and, optionally, a location: no details, notes, stage, history, prayers, relationships, or pending review. Bulk delete warns when a selection includes anyone with more than this.
 _Avoid_: Empty contact, blank contact
 
 **Interaction**:
@@ -61,68 +61,6 @@ _Avoid_: Event, activity, transaction
 **Prayer Request**:
 A confidential prayer item associated with a Contact or maintained in the personal prayer list.
 _Avoid_: Task, ticket
-
-### Recurring Logs & Suggestions
-
-**Ready-to-log suggestion**:
-A prompt to record a Pattern occurrence, pre-filled from its Recurring log pattern, with actual attendees confirmed when logging.
-_Avoid_: Reminder, quick log, routine
-
-**Recurring log pattern**:
-A recurring engagement with one or more Contacts, combining an activity identity, a cadence, regular participants, and an optional payload rule. Individual occurrences can have different attendees without becoming different patterns.
-_Avoid_: Habit, series, schedule
-
-**Pattern cadence**:
-The timing rule of a recurring log pattern, such as daily except Sunday or every seven days.
-_Avoid_: Frequency, recurrence
-
-**Payload rule**:
-The part of a recurring log pattern that computes the next value to pre-fill, such as the next scripture reference.
-_Avoid_: Suggestion content, template
-
-**Scripture advancement**:
-A deterministic payload rule that reads a Bible reference from the latest Interaction note with the regex parser (`ScriptureRef`) and computes the next reference in the same reading sequence. Notes the parser cannot read leave the tile hidden; there is no AI fallback.
-_Avoid_: Verse increment, Bible suggestion
-
-**Pattern identity**:
-The enduring identity of a Recurring log pattern, independent of who attends an individual occurrence.
-_Avoid_: Activity tag, category
-
-**Pattern occurrence**:
-A single instance of a Recurring log pattern, with its own actual attendees and Interaction details. Editing an occurrence does not change the saved pattern's regular participants, cadence, or defaults.
-_Avoid_: Event, separate pattern
-
-**Regular participants**:
-The Contacts normally expected to participate in a Recurring log pattern, distinct from the actual attendees of any one Pattern occurrence.
-_Avoid_: Attendees, fixed membership
-
-**Saved pattern defaults**:
-The editable name, regular participants, cadence, medium, and note or scripture settings used to pre-fill future suggestions for a Recurring log pattern. Changing these defaults does not rewrite past Interaction logs.
-_Avoid_: Occurrence details
-
-**Pattern combination**:
-A user-confirmed consolidation of recurring log patterns that represent the same recurring engagement into one pattern. Similar activities alone do not establish that patterns should be combined.
-_Avoid_: Automatic merge
-
-**Completed occurrence**:
-A Pattern occurrence recorded with its actual attendees, even when only a subset of the regular participants attended. Completion satisfies the pattern for that occurrence without recording Interactions or leaving an overdue occurrence for absent Contacts.
-_Avoid_: Full attendance
-
-**Pattern span**:
-The size of one occurrence of a Recurring log pattern, such as two Bible chapters.
-_Avoid_: Increment, step
-
-**Due**:
-A state of a Recurring log pattern on one of its Pattern cadence days when its expected occurrence has not been completed.
-_Avoid_: Active, pending
-
-**Overdue**:
-A Recurring log pattern is overdue when a cadence day passed without a matching Interaction; it is surfaced on the next cadence day rather than immediately.
-_Avoid_: Missed, late
-
-**Cross-book session**:
-A single occurrence of a scripture-reading Recurring log pattern whose Payload rule spans more than one Bible book, such as Psalm 150 followed by Proverbs 1.
-_Avoid_: Multi-book, boundary case
 
 ### Time Tracking Sync & Staging
 

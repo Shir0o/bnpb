@@ -469,7 +469,8 @@ void main() {
       expect(result(), isTrue);
     });
 
-    testWidgets('a no-contact request shows General prayer and stays editable', (
+    testWidgets('a no-contact request shows General prayer and stays editable',
+        (
       tester,
     ) async {
       _install(_FakeDB());

@@ -8,7 +8,6 @@ import '../models/contact.dart';
 import '../services/backup_service.dart';
 import '../services/contact_service.dart';
 import '../services/reminder_coordinator.dart';
-import 'add_family_page.dart';
 import '../widgets/crisp_toast.dart';
 import '../widgets/hide_on_scroll_scaffold.dart';
 
@@ -206,24 +205,6 @@ class _AddContactPageState extends State<AddContactPage>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  tooltip: 'Add family',
-                  icon: Icon(
-                    Icons.person_add_alt_1_rounded,
-                    size: 22,
-                    color: colorScheme.iconColor,
-                  ),
-                  onPressed: _isSavingContact
-                      ? null
-                      : () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const AddFamilyPage(),
-                            ),
-                          );
-                        },
-                ),
-                const SizedBox(width: 10),
                 GestureDetector(
                   onTap: _isSavingContact ? null : _saveContact,
                   child: Container(

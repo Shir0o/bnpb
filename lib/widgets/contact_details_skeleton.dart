@@ -38,14 +38,6 @@ class ContactDetailsSkeleton extends StatelessWidget {
                   borderRadius: BorderRadius.all(Radius.circular(12)),
                 ),
                 const SizedBox(height: 16),
-
-                // Relationships Card
-                const SkeletonBox(
-                  width: double.infinity,
-                  height: 150,
-                  borderRadius: BorderRadius.all(Radius.circular(12)),
-                ),
-                const SizedBox(height: 16),
               ]),
             ),
           ),

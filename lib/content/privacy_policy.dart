@@ -69,11 +69,10 @@ BNPB provides options to keep your data safe across devices:
 • Automatic CSV import (optional): When Google Drive time tracking sync is enabled, BNPB uses drive.readonly to read the newest tempo_records_automatic*.csv or stt_records_automatic*.csv file in your configured time tracking folder (default "Time Track"). It parses only rows tagged Contact and stages them for review; the CSV stays in your Google Drive and is not uploaded elsewhere. Staged candidates, raw comments, and decisions sync like other data if sync is enabled.
 
 Deterministic features (no AI)
-• BNPB contains no in-app AI. Recurring routines, follow-up
-  recommendations, and scripture-reference parsing are computed
-  deterministically on your device from your Interaction history with
-  plain rules and regular expressions — no language model, no
-  embeddings, no network service.
+• BNPB contains no in-app AI. Features such as interaction quick-log
+  parsing are computed deterministically on your device with plain
+  rules and regular expressions — no language model, no embeddings,
+  no network service.
 • Local MCP server (optional, macOS): When you enable the local MCP
   server in Settings, a user-chosen external MCP client on this Mac can
   read the Tempo review queue, stage draft resolutions, dismiss or restore

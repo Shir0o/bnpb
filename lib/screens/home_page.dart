@@ -9,7 +9,6 @@ import '../main.dart' show CrispColorScheme;
 import '../db/db_helper.dart';
 import '../models/contact.dart';
 import '../models/interaction.dart';
-import '../models/prayer_request.dart';
 import '../services/contact_search_service.dart';
 import '../services/contact_service.dart';
 import '../services/period_review_service.dart';
@@ -19,24 +18,15 @@ import '../services/google_drive_service.dart';
 import '../services/time_tracker_sync_service.dart';
 import '../widgets/time_tracker_staging_sheet.dart';
 import '../widgets/backup_restore_sheet.dart';
-import '../widgets/contact_avatar.dart';
 import '../widgets/crisp_toast.dart';
 import '../widgets/export_options_sheet.dart';
-import '../widgets/log_interaction_sheet.dart';
 import '../widgets/home_page_skeleton.dart';
 import '../widgets/people_card.dart';
-import '../widgets/recommendations_skeleton.dart';
-import '../widgets/skeleton_loader.dart';
-import '../models/recurring_log_pattern.dart';
-import '../services/recurring_log_pattern_service.dart';
-import '../services/recurring_log_preferences.dart';
 import '../services/import_duplicate_detector.dart';
 import '../services/import_service.dart';
 import '../services/backup_service.dart';
-import '../services/follow_up_recommendation_service.dart';
 import 'contact_details_page.dart';
 import 'import_duplicate_review_page.dart';
-import 'prayer_diary_page.dart';
 import 'add_contact_page.dart';
 import 'review_page.dart';
 import '../widgets/smooth_expansion_tile.dart';
@@ -94,30 +84,12 @@ class _SuggestionTile extends StatelessWidget {
 }
 
 /// Displays the empty prayer insights call-to-action when no requests exist.
-class PrayerInsightsEmptyState extends StatelessWidget {
-  const PrayerInsightsEmptyState({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Text(
-      'Log prayer requests from a contact to receive reminders and celebrate answered prayers here.',
-      style: theme.textTheme.bodyMedium?.copyWith(
-        color: theme.colorScheme.outline,
-      ),
-    );
-  }
-}
-
 class _HomePageState extends State<HomePage>
     with
         WidgetsBindingObserver,
         TickerProviderStateMixin,
         AutomaticKeepAliveClientMixin {
   final DBHelper _dbHelper = DBHelper();
-  final FollowUpRecommendationService _recommendationService =
-      FollowUpRecommendationService();
   List<Contact> _contacts = [];
   List<Contact> _filteredContacts = [];
   // Optimization: Cache grouped contacts to avoid O(N) grouping in every build.
@@ -132,21 +104,8 @@ class _HomePageState extends State<HomePage>
 
   bool _isBulkSelectMode = false;
   final Set<String> _selectedContactIds = {};
-  // Name-only contacts under review; null when the list isn't limited to them.
-  Set<String>? _nameOnlyIds;
-  Map<PrayerRequestStatus, int> _prayerCounts = {
-    for (final status in PrayerRequestStatus.values) status: 0,
-  };
-  List<FollowUpRecommendation> _recommendations = [];
-  List<ReadyToLogSuggestion> _readyToLogItemsCache = [];
-  PendingRoutine? _pendingRoutine;
-  final RecurringLogPatternService _recurringLogService =
-      const RecurringLogPatternService();
-  final RecurringLogPreferenceStore _recurringLogStore =
-      RecurringLogPreferenceStore();
   final TimeTrackerSyncService _timeTrackerSyncService =
       TimeTrackerSyncService();
-  bool _isRefreshingRecommendations = false;
   Map<String, ContactMatch> _activeMatches = {};
   PeriodReviewData? _reviewData;
   final Set<String> _expandedLocations = <String>{};
@@ -309,8 +268,6 @@ class _HomePageState extends State<HomePage>
         final contacts = await ContactService().getContacts(forceRefresh: true);
         _applyContactsSnapshot(contacts);
         await Future.wait([
-          _loadPrayerInsights(),
-          _loadRecommendations(),
           _loadReviewData(),
         ]);
       })(),
@@ -321,26 +278,6 @@ class _HomePageState extends State<HomePage>
       setState(() {
         _showRefreshSkeleton = false;
       });
-    }
-  }
-
-  Future<void> _loadRecommendations({bool forceRefresh = false}) async {
-    if (forceRefresh) {
-      setState(() => _isRefreshingRecommendations = true);
-    }
-    try {
-      final recommendations = await _recommendationService.getRecommendations(
-        forceRefresh: forceRefresh,
-      );
-      if (mounted) {
-        setState(() {
-          _recommendations = recommendations;
-        });
-      }
-    } finally {
-      if (mounted && forceRefresh) {
-        setState(() => _isRefreshingRecommendations = false);
-      }
     }
   }
 
@@ -396,30 +333,10 @@ class _HomePageState extends State<HomePage>
       _filteredContacts = filtered;
       _groupedFilteredContacts = grouped;
     });
-
-    // Fire-and-forget: sync pass + optional async AI enrichment.
-    unawaited(_rebuildReadyToLogItems());
-  }
-
-  Future<void> _loadPrayerInsights() async {
-    try {
-      final counts = await _dbHelper.getPrayerRequestCounts();
-      if (!mounted) return;
-      setState(() {
-        _prayerCounts = {
-          for (final status in PrayerRequestStatus.values)
-            status: counts[status] ?? 0,
-        };
-      });
-    } catch (e) {
-      debugPrint('Failed to load prayer request counts: $e');
-    }
   }
 
   Future<List<Contact>> _applyFilters(List<Contact> source) async {
     final query = _searchController.text.trim();
-    final nameOnlyIds = _nameOnlyIds;
-
     List<Contact> baseList;
     if (query.isEmpty) {
       _activeMatches = {};
@@ -433,9 +350,6 @@ class _HomePageState extends State<HomePage>
       baseList = matches.map((match) => match.contact).toList();
     }
 
-    if (nameOnlyIds != null) {
-      return baseList.where((c) => nameOnlyIds.contains(c.id)).toList();
-    }
     return baseList;
   }
 
@@ -514,64 +428,6 @@ class _HomePageState extends State<HomePage>
         ],
       ),
     );
-  }
-
-  Future<void> _rebuildReadyToLogItems() async {
-    if (_contacts.isEmpty) {
-      if (mounted) {
-        setState(() {
-          _readyToLogItemsCache = const [];
-          _pendingRoutine = null;
-        });
-      }
-      return;
-    }
-
-    final preferences = await _recurringLogStore.load();
-    final result = _recurringLogService.buildDueSuggestions(
-      contacts: _contacts,
-      now: DateTime.now(),
-      preferences: preferences,
-    );
-    if (mounted == false) return;
-
-    setState(() {
-      _readyToLogItemsCache = result.suggestions;
-      _pendingRoutine = result.pendingConfirmations.isEmpty
-          ? null
-          : result.pendingConfirmations.first;
-    });
-  }
-
-  Future<void> _confirmRoutine(PendingRoutine pending) async {
-    final preferences = await _recurringLogStore.load();
-    final updated = preferences.withPreference(
-      pending.pattern.key,
-      preferences.preferenceFor(pending.pattern.key).copyWith(confirmed: true),
-    );
-    await _recurringLogStore.save(updated);
-    await _rebuildReadyToLogItems();
-  }
-
-  Future<void> _snoozePattern(String key) async {
-    final preferences = await _recurringLogStore.load();
-    final until = dateOnly(DateTime.now()).add(const Duration(days: 1));
-    final updated = preferences.withPreference(
-      key,
-      preferences.preferenceFor(key).copyWith(snoozedUntil: until),
-    );
-    await _recurringLogStore.save(updated);
-    await _rebuildReadyToLogItems();
-  }
-
-  Future<void> _stopPattern(String key) async {
-    final preferences = await _recurringLogStore.load();
-    final updated = preferences.withPreference(
-      key,
-      preferences.preferenceFor(key).copyWith(suppressed: true),
-    );
-    await _recurringLogStore.save(updated);
-    await _rebuildReadyToLogItems();
   }
 
   Widget _buildTimeTrackerCard() {
@@ -734,622 +590,6 @@ class _HomePageState extends State<HomePage>
         _fetchContacts(forceRefresh: true);
       }
     });
-  }
-
-  Widget _buildReadyToLogCard() {
-    final items = _readyToLogItemsCache
-        .where(
-          (item) =>
-              item.pill != null || item.pattern.usesScripturePayload == false,
-        )
-        .toList();
-    final pending = _pendingRoutine;
-    if (items.isEmpty && pending == null) return const SizedBox.shrink();
-
-    final theme = Theme.of(context);
-    final primaryColor = theme.colorScheme.primary;
-    final greenTint = primaryColor.withValues(alpha: 0.12);
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: primaryColor, width: 1.5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 15, 16, 11),
-            child: Row(
-              children: [
-                Icon(Icons.history_rounded, size: 18, color: primaryColor),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Ready to log',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 16.5,
-                      letterSpacing: -0.16,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-                if (items.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: greenTint,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      '${items.length}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: primaryColor,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (pending != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Routine detected',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${pending.pattern.displayActivity} · '
-                      '${pending.pattern.cadence.description}',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: theme.colorScheme.secondaryText,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        TextButton(
-                          onPressed: () => _snoozePattern(pending.pattern.key),
-                          child: const Text('Not now'),
-                        ),
-                        TextButton(
-                          onPressed: () => _stopPattern(pending.pattern.key),
-                          child: const Text('Stop'),
-                        ),
-                        const Spacer(),
-                        FilledButton(
-                          onPressed: () => _confirmRoutine(pending),
-                          child: const Text('Confirm'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-            child: Column(
-              children: [
-                for (int i = 0; i < items.length; i++) ...[
-                  if (i > 0)
-                    Divider(
-                      height: 1,
-                      thickness: 1,
-                      color: theme.colorScheme.hairline,
-                    ),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => _openLogInteractionForItem(items[i]),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 11,
-                      ),
-                      child: Row(
-                        children: [
-                          ContactAvatar(contact: items[i].contact, radius: 21),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  items[i].pattern.displayActivity,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 15.5,
-                                    color: theme.colorScheme.onSurface,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${items[i].contact.displayName} · '
-                                  '${items[i].latestInteraction.durationMinutes ?? 0} min',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: theme.colorScheme.outline,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: greenTint,
-                              borderRadius: BorderRadius.circular(7),
-                            ),
-                            child: Text(
-                              items[i].pill ??
-                                  (items[i].isOverdue ? 'Overdue' : 'Due'),
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: primaryColor,
-                              ),
-                            ),
-                          ),
-                          PopupMenuButton<String>(
-                            tooltip: 'Routine options',
-                            onSelected: (value) {
-                              if (value == 'snooze') {
-                                _snoozePattern(items[i].pattern.key);
-                              } else if (value == 'stop') {
-                                _stopPattern(items[i].pattern.key);
-                              }
-                            },
-                            itemBuilder: (context) => const [
-                              PopupMenuItem(
-                                value: 'snooze',
-                                child: Text('Not today'),
-                              ),
-                              PopupMenuItem(
-                                value: 'stop',
-                                child: Text('Stop suggesting'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPrayerInsightsCard() {
-    final pendingCount = _prayerCounts[PrayerRequestStatus.pending] ?? 0;
-    final answeredCount = _prayerCounts[PrayerRequestStatus.answered] ?? 0;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Prayer insights',
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: Theme.of(context).colorScheme.onSurface,
-            letterSpacing: -0.2,
-          ),
-        ),
-        const SizedBox(height: 12),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: InkWell(
-                  onTap: () {
-                    Navigator.of(context)
-                        .push(
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                const PrayerDiaryPage(initialFilter: 'Pending'),
-                          ),
-                        )
-                        .then((_) => _fetchContacts(forceRefresh: true));
-                  },
-                  borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.errorContainer,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'NEEDS PRAYER',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.48, // 12 * 0.04em
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          pendingCount.toString(),
-                          style: TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.w800,
-                            color: Theme.of(context).colorScheme.onSurface,
-                            height: 1.0,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: InkWell(
-                  onTap: () {
-                    Navigator.of(context)
-                        .push(
-                          MaterialPageRoute(
-                            builder: (_) => const PrayerDiaryPage(
-                              initialFilter: 'Answered',
-                            ),
-                          ),
-                        )
-                        .then((_) => _fetchContacts(forceRefresh: true));
-                  },
-                  borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'ANSWERED',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.48, // 12 * 0.04em
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          answeredCount.toString(),
-                          style: TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.w800,
-                            color: Theme.of(context).colorScheme.onSurface,
-                            height: 1.0,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildRecommendationsCard() {
-    if (_recommendations.isEmpty) return const SizedBox.shrink();
-
-    final theme = Theme.of(context);
-    final topRecommendations = _recommendations.take(5).toList();
-
-    return Material(
-      // This card is always a near-black surface in both themes (matching
-      // the design's fixed `--ai-card` token), so its contents intentionally
-      // use fixed light-on-dark colors rather than theme-reactive ones.
-      color: theme.colorScheme.aiCardBg,
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: Theme(
-        data: theme.copyWith(
-          iconTheme: const IconThemeData(color: Color(0xFFEEF2EF)),
-          textTheme: theme.textTheme.apply(
-            bodyColor: const Color(0xFFFFFFFF),
-            displayColor: const Color(0xFFFFFFFF),
-          ),
-          listTileTheme: ListTileThemeData(
-            titleTextStyle: theme.textTheme.titleSmall?.copyWith(
-              color: const Color(0xFFFFFFFF),
-              fontWeight: FontWeight.w600,
-            ),
-            subtitleTextStyle: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.outline,
-            ),
-            iconColor: const Color(0xFFEEF2EF),
-          ),
-        ),
-        child: Builder(
-          builder: (cardContext) {
-            final cardTheme = Theme.of(cardContext);
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.auto_awesome,
-                        size: 20,
-                        color: Color(0xFF5FE0A0),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Follow-up suggestions',
-                          style: cardTheme.textTheme.titleMedium?.copyWith(
-                            color: const Color(0xFFFFFFFF),
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      if (_isRefreshingRecommendations)
-                        const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      else
-                        IconButton(
-                          icon: const Icon(Icons.refresh, size: 20),
-                          onPressed: () =>
-                              _loadRecommendations(forceRefresh: true),
-                          tooltip: 'Refresh suggestions',
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  if (_isRefreshingRecommendations)
-                    SkeletonLoader(
-                      child: RecommendationRowsSkeleton(
-                        itemCount: topRecommendations.length.clamp(1, 5),
-                      ),
-                    )
-                  else
-                    Column(
-                      children: topRecommendations.map((rec) {
-                        Color tagBg;
-                        Color tagBorder;
-                        Color tagText;
-                        String priorityLabel;
-
-                        switch (rec.priority) {
-                          case RecommendationPriority.critical:
-                            tagBg = const Color(0x33FF8C7A);
-                            tagBorder = const Color(0xFFFF8C7A);
-                            tagText = const Color(0xFFFF8C7A);
-                            priorityLabel = 'CRITICAL';
-                            break;
-                          case RecommendationPriority.high:
-                            tagBg = const Color(0x335FE0A0);
-                            tagBorder = const Color(0xFF5FE0A0);
-                            tagText = const Color(0xFF5FE0A0);
-                            priorityLabel = 'HIGH';
-                            break;
-                          case RecommendationPriority.medium:
-                            tagBg = const Color(0x22EEF2EF);
-                            tagBorder = const Color(0x55EEF2EF);
-                            tagText = const Color(0xFFEEF2EF);
-                            priorityLabel = 'MEDIUM';
-                            break;
-                          case RecommendationPriority.low:
-                            tagBg = const Color(0x229EABA3);
-                            tagBorder = const Color(0x449EABA3);
-                            tagText = const Color(0xFF9EABA3);
-                            priorityLabel = 'LOW';
-                            break;
-                        }
-
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          decoration: BoxDecoration(
-                            color: const Color(0x0EFFFFFF),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0x1AFFFFFF)),
-                          ),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () => _navigateToContactDetails(rec.contact),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  ContactAvatar(
-                                    contact: rec.contact,
-                                    radius: 20,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Flexible(
-                                              child: Text(
-                                                rec.contact.displayName,
-                                                style: const TextStyle(
-                                                  color: Color(0xFFFFFFFF),
-                                                  fontWeight: FontWeight.w600,
-                                                  fontSize: 14,
-                                                ),
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Flexible(
-                                              child: FittedBox(
-                                                fit: BoxFit.scaleDown,
-                                                child: Container(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 2,
-                                                  ),
-                                                  decoration: BoxDecoration(
-                                                    color: tagBg,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            4),
-                                                    border: Border.all(
-                                                      color: tagBorder,
-                                                      width: 0.8,
-                                                    ),
-                                                  ),
-                                                  child: Text(
-                                                    priorityLabel,
-                                                    style: TextStyle(
-                                                      fontSize: 9,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      color: tagText,
-                                                      letterSpacing: 0.5,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          rec.reason,
-                                          style: const TextStyle(
-                                            color: Color(0xFFB0BEC5),
-                                            fontSize: 12,
-                                            height: 1.3,
-                                          ),
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Material(
-                                    color: Colors.transparent,
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(16),
-                                      onTap: () =>
-                                          _openLogInteractionForContact(
-                                        rec.contact,
-                                      ),
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          minWidth: 48,
-                                          minHeight: 48,
-                                        ),
-                                        child: Center(
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 6,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0x245FE0A0),
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                16,
-                                              ),
-                                              border: Border.all(
-                                                color: const Color(0x805FE0A0),
-                                                width: 1,
-                                              ),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: const [
-                                                Icon(
-                                                  Icons.add,
-                                                  size: 14,
-                                                  color: Color(0xFF5FE0A0),
-                                                ),
-                                                SizedBox(width: 2),
-                                                Text(
-                                                  'Log',
-                                                  style: TextStyle(
-                                                    color: Color(0xFF5FE0A0),
-                                                    fontWeight: FontWeight.w700,
-                                                    fontSize: 12,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
   }
 
   /// Groups the given list of contacts by their location.
@@ -1655,34 +895,9 @@ class _HomePageState extends State<HomePage>
   }
 
   void _exitBulkSelectMode() {
-    final wasReviewing = _nameOnlyIds != null;
     setState(() {
       _isBulkSelectMode = false;
       _selectedContactIds.clear();
-      _nameOnlyIds = null;
-    });
-    if (wasReviewing) _filterContacts();
-  }
-
-  /// Limits the list to name-only contacts and selects them all, so they can
-  /// be looked through before a bulk action.
-  Future<void> _reviewNameOnlyContacts() async {
-    final ids = await _dbHelper.getNameOnlyContactIds();
-    if (!mounted) return;
-    if (ids.isEmpty) {
-      CrispToast.show(context, 'No contacts with only a name.');
-      return;
-    }
-
-    _nameOnlyIds = ids;
-    _searchController.clear();
-    await _filterContacts();
-    if (!mounted) return;
-    setState(() {
-      _isBulkSelectMode = true;
-      _selectedContactIds
-        ..clear()
-        ..addAll(_filteredContacts.map((c) => c.id));
     });
   }
 
@@ -1757,72 +972,6 @@ class _HomePageState extends State<HomePage>
     }
     ContactService().invalidateContacts();
     await _fetchContacts(forceRefresh: true);
-  }
-
-  Future<void> _openLogInteractionForItem(ReadyToLogSuggestion item) async {
-    final last = item.latestInteraction;
-    final regular = item.pattern.identity.participantIds;
-    final prefill = Interaction(
-      summary: last.summary,
-      medium: last.medium,
-      durationMinutes: last.durationMinutes,
-      location: last.location,
-      notes: item.prefillNotes,
-      occurredAt: DateTime.now(),
-      participantIds: regular.isEmpty ? [item.contact.id] : regular,
-    );
-    await _openLogInteractionForContact(item.contact, customPrefill: prefill);
-  }
-
-  Future<void> _openLogInteractionForContact(
-    Contact contact, {
-    Interaction? customPrefill,
-  }) async {
-    AnimationController? controller;
-    if (mounted) {
-      controller = AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 400),
-        reverseDuration: const Duration(milliseconds: 300),
-      );
-    }
-
-    Interaction? initial = customPrefill;
-    if (initial == null && contact.interactions.isNotEmpty) {
-      final last = contact.interactions.first;
-      initial = Interaction(
-        summary: last.summary,
-        medium: last.medium,
-        durationMinutes: last.durationMinutes,
-        location: last.location,
-        occurredAt: DateTime.now(),
-        participantIds: last.participantIds.contains(contact.id)
-            ? last.participantIds
-            : [contact.id, ...last.participantIds],
-      );
-    }
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      transitionAnimationController: controller,
-      builder: (context) => LogInteractionSheet(
-        contact: contact,
-        existingInteractions: contact.interactions,
-        availableContacts: _contacts,
-        initialInteraction: initial,
-        onInteractionsUpdated: (_) {
-          _fetchContacts(forceRefresh: true);
-          _loadRecommendations(forceRefresh: true);
-        },
-      ),
-    );
-
-    if (mounted) {
-      _fetchContacts(forceRefresh: true);
-      _loadRecommendations(forceRefresh: true);
-    }
   }
 
   void _navigateToContactDetails(Contact contact) {
@@ -2040,9 +1189,6 @@ class _HomePageState extends State<HomePage>
                             case _HomeMenuAction.export:
                               _openExportSheet();
                               break;
-                            case _HomeMenuAction.nameOnly:
-                              _reviewNameOnlyContacts();
-                              break;
                           }
                         },
                         itemBuilder: (context) => const [
@@ -2063,16 +1209,6 @@ class _HomePageState extends State<HomePage>
                                 Icon(Icons.upload_rounded, size: 20),
                                 SizedBox(width: 12),
                                 Flexible(child: Text('Export')),
-                              ],
-                            ),
-                          ),
-                          PopupMenuItem(
-                            value: _HomeMenuAction.nameOnly,
-                            child: Row(
-                              children: [
-                                Icon(Icons.person_outline_rounded, size: 20),
-                                SizedBox(width: 12),
-                                Flexible(child: Text('Name-only contacts')),
                               ],
                             ),
                           ),
@@ -2188,43 +1324,19 @@ class _HomePageState extends State<HomePage>
                         sliver: SliverToBoxAdapter(child: searchSuggestions),
                       )
                     else ...[
-                      if (_nameOnlyIds != null)
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
-                          sliver: SliverToBoxAdapter(
-                            child: Text(
-                              'These contacts have nothing recorded besides a '
-                              'name and location. Untick anyone you want to '
-                              'keep.',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyMedium
-                                  ?.copyWith(
-                                    color:
-                                        Theme.of(context).colorScheme.outline,
-                                  ),
-                            ),
-                          ),
-                        )
-                      else
-                        SliverPadding(
-                          padding: const EdgeInsets.symmetric(horizontal: 22),
-                          sliver: SliverToBoxAdapter(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _buildTimeTrackerCard(),
-                                _buildReviewAlertCard(),
-                                _buildReadyToLogCard(),
-                                const SizedBox(height: 16),
-                                _buildRecommendationsCard(),
-                                const SizedBox(height: 16),
-                                _buildPrayerInsightsCard(),
-                                const SizedBox(height: 16),
-                              ],
-                            ),
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 22),
+                        sliver: SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildTimeTrackerCard(),
+                              _buildReviewAlertCard(),
+                              const SizedBox(height: 16),
+                            ],
                           ),
                         ),
+                      ),
                       if (groupedEntries.isNotEmpty)
                         SliverPadding(
                           padding: const EdgeInsets.symmetric(horizontal: 22),
@@ -2236,20 +1348,13 @@ class _HomePageState extends State<HomePage>
                               final entry = groupedEntries[index];
                               final location = entry.key;
                               final contactsInLocation = entry.value;
-                              // Every group starts open during a name-only
-                              // review, without touching the saved state.
-                              final isReviewing = _nameOnlyIds != null;
-                              final isExpanded = isReviewing ||
+                              final isExpanded =
                                   _expandedLocations.contains(location);
 
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 12),
                                 child: SmoothExpansionTile(
-                                  key: PageStorageKey<String>(
-                                    isReviewing
-                                        ? 'name-only:$location'
-                                        : location,
-                                  ),
+                                  key: PageStorageKey<String>(location),
                                   tilePadding: EdgeInsets.zero,
                                   title: Row(
                                     mainAxisSize: MainAxisSize.min,
@@ -2305,7 +1410,6 @@ class _HomePageState extends State<HomePage>
                                   ),
                                   curve: Curves.fastOutSlowIn,
                                   onExpansionChanged: (isExpanded) {
-                                    if (isReviewing) return;
                                     if (isExpanded) {
                                       setState(() {
                                         // Optimization: Expanded locations immediately display contacts since data
@@ -2437,10 +1541,9 @@ class _HomePageState extends State<HomePage>
   }
 }
 
-enum _HomeMenuAction { backup, export, nameOnly }
+enum _HomeMenuAction { backup, export }
 
-String _contactCount(int count) =>
-    count == 1 ? '1 contact' : '$count contacts';
+String _contactCount(int count) => count == 1 ? '1 contact' : '$count contacts';
 
 /// Names everyone a bulk delete would remove, and warns when the selection
 /// includes people with something recorded. Pops true only on Delete.

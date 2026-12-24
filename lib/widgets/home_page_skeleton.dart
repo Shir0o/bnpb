@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'skeleton_loader.dart';
-import 'prayer_insights_skeleton.dart';
 import 'contact_item_skeleton.dart';
-import 'recommendations_skeleton.dart';
 
 class HomePageSkeleton extends StatelessWidget {
   const HomePageSkeleton({super.key});
@@ -22,14 +20,6 @@ class HomePageSkeleton extends StatelessWidget {
             height: 48,
             borderRadius: BorderRadius.all(Radius.circular(12)),
           ),
-          const SizedBox(height: 16),
-
-          // Recommendations Skeleton
-          const RecommendationsSkeleton(),
-          const SizedBox(height: 16),
-
-          // Prayer Insights Card
-          const PrayerInsightsSkeleton(),
           const SizedBox(height: 16),
 
           // Filter Chips

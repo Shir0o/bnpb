@@ -106,8 +106,7 @@ void main() {
       expect(imported.first.description, 'Pray for healing');
     });
 
-    test(
-        'imports a zero-contact prayer request even with no contacts present',
+    test('imports a zero-contact prayer request even with no contacts present',
         () async {
       final updatedAt = DateTime.utc(2026, 5, 1, 12);
       final general = PrayerRequest(
@@ -141,8 +140,7 @@ void main() {
       expect(imported.single.updatedAt, updatedAt);
     });
 
-    test(
-        'still skips participants that are unknown on a known prayer request',
+    test('still skips participants that are unknown on a known prayer request',
         () async {
       await dbHelper.insertContact(Contact(id: 'known', firstName: 'Alice'));
 

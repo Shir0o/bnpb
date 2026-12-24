@@ -5,7 +5,12 @@ import 'package:bnpb/services/sync_cipher.dart';
 
 void main() {
   test('encrypts and decrypts a sync payload with the passphrase', () {
-    final plaintext = jsonEncode({'version': 2, 'contacts': [{'name': 'Ada'}]});
+    final plaintext = jsonEncode({
+      'version': 2,
+      'contacts': [
+        {'name': 'Ada'}
+      ]
+    });
     final envelope = SyncCipher.encryptPayload(plaintext, 'shared sync phrase');
     expect(envelope, contains(SyncCipher.format));
     expect(envelope.contains('Ada'), isFalse);
@@ -13,7 +18,9 @@ void main() {
     expect(SyncCipher.isEncryptedEnvelope(decoded), isTrue);
     expect(SyncCipher.decryptPayload(decoded, 'shared sync phrase'), {
       'version': 2,
-      'contacts': [{'name': 'Ada'}],
+      'contacts': [
+        {'name': 'Ada'}
+      ],
     });
   });
 

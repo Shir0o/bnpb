@@ -151,9 +151,8 @@ BNPB provides options to keep your data safe across devices:
   appears only in full backup payloads.
 
 ## Deterministic features
-Recurring routines, follow-up recommendations, and scripture-reference
-parsing are computed deterministically on-device from your Interaction
-history with plain rules and regular expressions. They do not use a
+Features such as interaction quick-log parsing are computed
+deterministically on-device with plain rules and regular expressions. They do not use a
 language model, embeddings, or any network service, and no data about
 them leaves the device. BNPB no longer contains any in-app AI: the
 previous on-device model, cloud API clients, and semantic search were

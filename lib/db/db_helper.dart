@@ -1139,12 +1139,6 @@ class DBHelper {
   Future<Interaction?> getInteractionById(int id) =>
       interactionDao.getInteractionById(id);
 
-  Future<List<InteractionDuplicateGroup>> findDuplicateInteractions() =>
-      interactionDao.findDuplicateInteractions();
-
-  Future<int> deDuplicateInteractions() =>
-      interactionDao.deDuplicateInteractions();
-
   @visibleForTesting
   Future<void> upsertContactRowForTest(
     DatabaseExecutor txn,
