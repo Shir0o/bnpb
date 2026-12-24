@@ -12,81 +12,45 @@ class ContactDetailsSkeleton extends StatelessWidget {
         physics: const NeverScrollableScrollPhysics(),
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.all(16.0),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
-                // PeopleCard Skeleton / Header
-                const SkeletonBox(
-                  width: double.infinity,
-                  height: 140, // Height of PeopleCard
-                  borderRadius: BorderRadius.all(Radius.circular(12)),
+                // Header: avatar, name, location and stage.
+                const Row(
+                  children: [
+                    SkeletonBox(
+                      width: 64,
+                      height: 64,
+                      borderRadius: BorderRadius.all(Radius.circular(20)),
+                    ),
+                    SizedBox(width: 14),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SkeletonBox(width: 180, height: 24),
+                        SizedBox(height: 8),
+                        SkeletonBox(width: 140, height: 14),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
 
-                // Detail Section (e.g. Meeting Context)
+                // Stage selector
                 const SkeletonBox(
                   width: double.infinity,
-                  height: 100,
-                  borderRadius: BorderRadius.all(Radius.circular(12)),
+                  height: 148,
+                  borderRadius: BorderRadius.all(Radius.circular(18)),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
 
-                // Detail Section (e.g. Recognition)
+                // Interactions
                 const SkeletonBox(
                   width: double.infinity,
-                  height: 120,
-                  borderRadius: BorderRadius.all(Radius.circular(12)),
+                  height: 280,
+                  borderRadius: BorderRadius.all(Radius.circular(18)),
                 ),
-                const SizedBox(height: 16),
               ]),
-            ),
-          ),
-          // Interactions Header
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: const SkeletonBox(
-                width: double.infinity,
-                height: 120,
-                borderRadius: BorderRadius.all(Radius.circular(12)),
-              ),
-            ),
-          ),
-          // Interactions List Items
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-            sliver: SliverList(
-              delegate: SliverChildBuilderDelegate((context, index) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Timeline line/dot
-                      const Column(
-                        children: [
-                          SkeletonBox(
-                            width: 24,
-                            height: 24,
-                            shape: BoxShape.circle,
-                          ),
-                          SizedBox(height: 8),
-                          SkeletonBox(width: 2, height: 40),
-                        ],
-                      ),
-                      const SizedBox(width: 12),
-                      // Card
-                      Expanded(
-                        child: const SkeletonBox(
-                          width: double.infinity,
-                          height: 100,
-                          borderRadius: BorderRadius.all(Radius.circular(12)),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }, childCount: 3),
             ),
           ),
         ],

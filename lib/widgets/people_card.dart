@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../main.dart' show CrispColorScheme;
 import '../models/contact.dart';
 import '../models/interaction.dart';
 import 'contact_avatar.dart';
@@ -16,6 +17,7 @@ class PeopleCard extends StatelessWidget {
     this.trailing,
     this.highlightLabel,
     this.highlightText,
+    this.compact = false,
   });
 
   final Contact contact;
@@ -25,10 +27,14 @@ class PeopleCard extends StatelessWidget {
   final String? highlightLabel;
   final String? highlightText;
 
+  /// A single row (avatar, name, stage pill) for use inside a grouped card.
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final displayName = _displayName(contact);
+    if (compact) return _buildRow(context, displayName);
     final latestInteraction = _latestInteraction(contact);
     final subtitleDetails = _buildSubtitleDetails(contact);
 
@@ -138,6 +144,67 @@ class PeopleCard extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRow(BuildContext context, String displayName) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return InkWell(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(48, 10, 16, 10),
+        child: Row(
+          children: [
+            ContactAvatar(contact: contact, radius: 18),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    displayName,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.onSurface,
+                    ),
+                  ),
+                  if (highlightLabel != null && highlightText != null)
+                    Text(
+                      '$highlightLabel • $highlightText',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            trailing ??
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceTint,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    contact.resolvedStage.shortLabel,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: colorScheme.secondaryText,
+                    ),
+                  ),
+                ),
+          ],
         ),
       ),
     );

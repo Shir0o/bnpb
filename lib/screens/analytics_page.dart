@@ -1,12 +1,11 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../main.dart' show CrispColorScheme;
 import '../repositories/analytics_repository.dart';
+import '../widgets/contact_avatar.dart';
+import '../widgets/crisp_page_header.dart';
 import '../widgets/skeleton_loader.dart';
-import '../widgets/hide_on_scroll_scaffold.dart';
 import 'review_page.dart';
 
 /// Insights tab: the period review entry point and pending follow-ups.
@@ -61,34 +60,20 @@ class _AnalyticsPageState extends State<AnalyticsPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final colorScheme = Theme.of(context).colorScheme;
-    final double screenWidth = MediaQuery.of(context).size.width;
-    final bool isSmallScreen = screenWidth < 390;
-    final double titleSize = isSmallScreen ? 26.0 : 34.0;
-
-    return HideOnScrollScaffold(
-      appBar: AppBar(
-        title: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            'Analytics',
-            style: TextStyle(
-              fontSize: titleSize,
-              fontWeight: FontWeight.w800,
-              color: colorScheme.onSurface,
-              letterSpacing: -0.6,
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            const CrispPageHeader(title: 'Insights'),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 300),
+                child: _buildBody(),
+              ),
             ),
-          ),
+          ],
         ),
-        centerTitle: false,
-        elevation: 0,
-        backgroundColor: Colors.transparent,
-        toolbarHeight: 64,
-      ),
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 300),
-        child: _buildBody(),
       ),
     );
   }
@@ -111,11 +96,17 @@ class _AnalyticsPageState extends State<AnalyticsPage>
       onRefresh: _loadSummary,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(22, 16, 22, 16),
+        padding: const EdgeInsets.only(top: 4, bottom: 24),
         children: [
-          const PeriodReviewCard(),
-          const SizedBox(height: 16),
-          FollowUpRemindersCard(summary: summary),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: PeriodReviewCard(),
+          ),
+          const CrispSectionTitle('Follow-up reminders'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: FollowUpRemindersCard(summary: summary),
+          ),
         ],
       ),
     );
@@ -128,16 +119,9 @@ class PeriodReviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colorScheme.surfaceContainerHighest),
-      ),
+    final colorScheme = Theme.of(context).colorScheme;
+    return _CrispCard(
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
         onTap: () {
           Navigator.of(
             context,
@@ -148,16 +132,16 @@ class PeriodReviewCard extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(10),
+                  color: colorScheme.greenTint,
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  Icons.bar_chart_rounded,
+                  Icons.trending_up_rounded,
                   color: colorScheme.primary,
-                  size: 19,
+                  size: 20,
                 ),
               ),
               const SizedBox(width: 12),
@@ -169,7 +153,7 @@ class PeriodReviewCard extends StatelessWidget {
                       'Period review',
                       style: TextStyle(
                         fontSize: 15,
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w700,
                         color: colorScheme.onSurface,
                       ),
                     ),
@@ -177,17 +161,17 @@ class PeriodReviewCard extends StatelessWidget {
                     Text(
                       'Month, semester, year — who actually moved',
                       style: TextStyle(
-                        fontSize: 12.5,
-                        color: colorScheme.outline,
+                        fontSize: 13,
+                        color: colorScheme.secondaryText,
                       ),
                     ),
                   ],
                 ),
               ),
               Icon(
-                Icons.arrow_forward_ios_rounded,
-                size: 16,
-                color: colorScheme.faint,
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: colorScheme.secondaryText,
               ),
             ],
           ),
@@ -207,146 +191,135 @@ class FollowUpRemindersCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final gaps =
         summary.contactGaps.where((gap) => gap.hasFollowUp).take(6).toList();
+    final colorScheme = Theme.of(context).colorScheme;
     if (gaps.isEmpty) {
-      return const _EmptyAnalyticsCard(
-        title: 'Follow-up reminders',
-        message: 'No pending follow-ups. Add a follow-up date when logging '
+      return _CrispCard(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            'No pending follow-ups. Add a follow-up date when logging '
             'an interaction to see reminders here.',
+            style: TextStyle(fontSize: 13, color: colorScheme.secondaryText),
+          ),
+        ),
       );
     }
 
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: colorScheme.surfaceContainerHighest),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Follow-up reminders',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            const SizedBox(height: 12),
-            ...gaps.map((gap) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(
-                  children: [
-                    Icon(
-                      gap.hasNeverInteracted
-                          ? Icons.new_releases_outlined
-                          : Icons.hourglass_bottom_rounded,
-                      color: gap.hasNeverInteracted
-                          ? colorScheme.error
-                          : colorScheme.primary,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            gap.contactName,
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            gap.hasNeverInteracted
-                                ? 'No interactions logged yet'
-                                : 'Last contact ${DateFormat.yMMMd().format(gap.lastInteractionAt!)}',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: colorScheme.outline,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Text(
-                      _formatGap(gap.gap),
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: gap.hasNeverInteracted
-                            ? colorScheme.error
-                            : colorScheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
+    return _CrispCard(
+      child: Column(
+        children: [
+          for (var i = 0; i < gaps.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: colorScheme.hairline),
+            _FollowUpRow(gap: gaps[i]),
           ],
-        ),
+        ],
       ),
     );
   }
-
-  static String _formatGap(Duration? gap) {
-    if (gap == null) {
-      return '—';
-    }
-    if (gap.inDays >= 1) {
-      return '${gap.inDays}d';
-    }
-    if (gap.inHours >= 1) {
-      return '${gap.inHours}h';
-    }
-    return '${math.max(1, gap.inMinutes)}m';
-  }
 }
 
-class _EmptyAnalyticsCard extends StatelessWidget {
-  const _EmptyAnalyticsCard({required this.title, required this.message});
+class _FollowUpRow extends StatelessWidget {
+  const _FollowUpRow({required this.gap});
 
-  final String title;
-  final String message;
+  final ContactGap gap;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: colorScheme.surfaceContainerHighest),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    final contact = gap.contact;
+    final dueAt = gap.followUpAt?.toLocal();
+    final daysLeft = dueAt == null ? null : _daysFromToday(dueAt);
+    final note = gap.followUpNote?.trim() ?? '';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          if (contact != null) ...[
+            ContactAvatar(contact: contact, radius: 18),
+            const SizedBox(width: 12),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  gap.contactName,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+                if (note.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    note,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colorScheme.secondaryText,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (daysLeft != null) ...[
+            const SizedBox(width: 12),
             Text(
-              title,
+              _formatDue(dueAt!, daysLeft),
               style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-                color: colorScheme.onSurface,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: daysLeft < 0
+                    ? colorScheme.error
+                    : colorScheme.secondaryText,
               ),
             ),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              style: TextStyle(fontSize: 14, color: colorScheme.outline),
-            ),
           ],
-        ),
+        ],
       ),
+    );
+  }
+
+  /// Calendar days from today to [date]; negative once it is overdue.
+  static int _daysFromToday(DateTime date) {
+    final now = DateTime.now();
+    return DateTime.utc(date.year, date.month, date.day)
+        .difference(DateTime.utc(now.year, now.month, now.day))
+        .inDays;
+  }
+
+  static String _formatDue(DateTime date, int daysLeft) {
+    if (daysLeft == -1) return '1 day late';
+    if (daysLeft < 0) return '${-daysLeft} days late';
+    if (daysLeft == 0) return 'Today';
+    if (daysLeft == 1) return 'Tomorrow';
+    return date.year == DateTime.now().year
+        ? DateFormat.MMMd().format(date)
+        : DateFormat.yMMMd().format(date);
+  }
+}
+
+/// The shared card style: surface, 1px border, 18px radius.
+class _CrispCard extends StatelessWidget {
+  const _CrispCard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: colorScheme.cardBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
     );
   }
 }
@@ -358,7 +331,7 @@ class _AnalyticsSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     return SkeletonLoader(
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
         physics: const NeverScrollableScrollPhysics(),
         children: const [
           SkeletonBox(height: 72), // Period review

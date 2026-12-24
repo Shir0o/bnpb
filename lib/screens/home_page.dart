@@ -18,6 +18,7 @@ import '../services/google_drive_service.dart';
 import '../services/time_tracker_sync_service.dart';
 import '../widgets/time_tracker_staging_sheet.dart';
 import '../widgets/backup_restore_sheet.dart';
+import '../widgets/crisp_page_header.dart';
 import '../widgets/crisp_toast.dart';
 import '../widgets/export_options_sheet.dart';
 import '../widgets/home_page_skeleton.dart';
@@ -438,7 +439,7 @@ class _HomePageState extends State<HomePage>
     final colorScheme = theme.colorScheme;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
+      margin: const EdgeInsets.only(top: 14),
       decoration: BoxDecoration(
         color: colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
@@ -509,72 +510,68 @@ class _HomePageState extends State<HomePage>
     final data = _reviewData;
     if (data == null || !data.showAlert) return const SizedBox.shrink();
 
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final colorScheme = Theme.of(context).colorScheme;
+    // Darkened (lightened in dark mode) so the small text stays readable on
+    // the danger tint.
+    final dangerText =
+        Color.lerp(colorScheme.error, colorScheme.onSurface, 0.3)!;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        color: colorScheme.dangerTint2,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colorScheme.dangerBorder),
-      ),
-      clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.only(top: 14),
       child: Semantics(
         button: true,
         label: '${data.alertTitle}. ${data.alertSub}',
-        child: InkWell(
-          onTap: _openReview,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Container(
-                    width: 9,
-                    height: 9,
+        child: Material(
+          color: colorScheme.dangerTint,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            onTap: _openReview,
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
                     decoration: BoxDecoration(
                       color: colorScheme.error,
                       shape: BoxShape.circle,
                     ),
                   ),
-                ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        data.alertTitle,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14.5,
-                          color: colorScheme.onSurface,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          data.alertTitle,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                            color: colorScheme.onSurface,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 1),
-                      Text(
-                        data.alertSub,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                          color: colorScheme.secondaryText,
+                        const SizedBox(height: 2),
+                        Text(
+                          data.alertSub,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: dangerText,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Icon(
+                  const SizedBox(width: 12),
+                  Icon(
                     Icons.chevron_right_rounded,
                     size: 18,
-                    color: colorScheme.error,
+                    color: dangerText,
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1026,39 +1023,253 @@ class _HomePageState extends State<HomePage>
     super.dispose();
   }
 
-  Widget _buildHeaderButton({
-    required IconData icon,
-    required VoidCallback onTap,
-    required Color backgroundColor,
-    required Color iconColor,
-    required String tooltip,
-    required double containerSize,
-    required double iconSize,
-  }) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: 48,
-              minHeight: 48,
+  Widget _buildHeader() {
+    final places = _contacts
+        .map((c) => c.location)
+        .where((l) => l != null && l.isNotEmpty)
+        .toSet()
+        .length;
+    final people = _contacts.length;
+
+    return CrispPageHeader(
+      title: 'Contacts',
+      subtitle: _isInitialLoad || _showRefreshSkeleton
+          ? null
+          : '${people == 1 ? '1 person' : '$people people'} · '
+              '${places == 1 ? '1 place' : '$places places'}',
+      actions: [
+        PopupMenuButton<_HomeMenuAction>(
+          tooltip: 'More options',
+          position: PopupMenuPosition.under,
+          onSelected: (action) {
+            switch (action) {
+              case _HomeMenuAction.backup:
+                _openRestoreSheet();
+                break;
+              case _HomeMenuAction.export:
+                _openExportSheet();
+                break;
+            }
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem(
+              value: _HomeMenuAction.backup,
+              child: Row(
+                children: [
+                  Icon(Icons.history_rounded, size: 20),
+                  SizedBox(width: 12),
+                  Flexible(child: Text('Backup and restore')),
+                ],
+              ),
             ),
-            child: Center(
-              child: Container(
-                width: containerSize,
-                height: containerSize,
-                decoration: BoxDecoration(
-                  color: backgroundColor,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, size: iconSize, color: iconColor),
+            PopupMenuItem(
+              value: _HomeMenuAction.export,
+              child: Row(
+                children: [
+                  Icon(Icons.upload_rounded, size: 20),
+                  SizedBox(width: 12),
+                  Flexible(child: Text('Export')),
+                ],
+              ),
+            ),
+          ],
+          // Inert on its own so the menu button handles the tap and tooltip.
+          child: const CrispHeaderButton(
+            icon: Icons.more_horiz_rounded,
+            tooltip: '',
+            onPressed: null,
+          ),
+        ),
+        CrispHeaderButton(
+          icon: Icons.add_rounded,
+          tooltip: 'Add contact',
+          onPressed: _openAddContact,
+          primary: true,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLocationGroup(MapEntry<String, List<Contact>> entry) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final location = entry.key;
+    final contactsInLocation = entry.value;
+    final isExpanded = _expandedLocations.contains(location);
+
+    return SmoothExpansionTile(
+      key: PageStorageKey<String>(location),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+      title: Row(
+        children: [
+          Icon(
+            Icons.location_on_outlined,
+            size: 20,
+            color: colorScheme.iconColor,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              location,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+                color: colorScheme.onSurface,
               ),
             ),
           ),
+          const SizedBox(width: 12),
+          Container(
+            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceTint,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                '${contactsInLocation.length}',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: colorScheme.secondaryText,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      initiallyExpanded: isExpanded,
+      duration: const Duration(milliseconds: 400),
+      reverseDuration: const Duration(milliseconds: 600),
+      curve: Curves.fastOutSlowIn,
+      onExpansionChanged: (isExpanded) {
+        if (isExpanded) {
+          setState(() {
+            // Optimization: Expanded locations immediately display contacts since data
+            // is pre-loaded locally. This removes an artificial 500ms network simulation delay
+            // and its associated SkeletonLoader, removing a half-second UI bottleneck.
+            _expandedLocations.add(location);
+          });
+        } else {
+          setState(() {
+            _expandedLocations.remove(location);
+          });
+        }
+      },
+      itemCount: isExpanded
+          ? contactsInLocation.length
+          : (contactsInLocation.length > 5 ? 5 : contactsInLocation.length),
+      itemBuilder: (context, index) {
+        final contact = contactsInLocation[index];
+        final match = _activeMatches[contact.id];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Divider(height: 1, thickness: 1, color: colorScheme.hairline),
+            PeopleCard(
+              key: contact.id == _anchorContactId ? _anchorKey : null,
+              compact: true,
+              contact: contact,
+              onTap: _isBulkSelectMode
+                  ? () {
+                      setState(() {
+                        if (_selectedContactIds.contains(contact.id)) {
+                          _selectedContactIds.remove(contact.id);
+                        } else {
+                          _selectedContactIds.add(contact.id);
+                        }
+                      });
+                    }
+                  : () => _navigateToContactDetails(contact),
+              onLongPress: () {
+                if (!_isBulkSelectMode) {
+                  setState(() {
+                    _isBulkSelectMode = true;
+                    _selectedContactIds.add(contact.id);
+                  });
+                }
+              },
+              trailing: _isBulkSelectMode
+                  ? Checkbox(
+                      value: _selectedContactIds.contains(contact.id),
+                      onChanged: (bool? checked) {
+                        setState(() {
+                          if (checked == true) {
+                            _selectedContactIds.add(contact.id);
+                          } else {
+                            _selectedContactIds.remove(contact.id);
+                          }
+                        });
+                      },
+                      activeColor: colorScheme.primary,
+                    )
+                  : null,
+              highlightLabel: match?.matchDescription,
+              highlightText: match?.snippet,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildEmptyState() {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 48),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: colorScheme.greenTint,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Icon(
+                Icons.person_off_outlined,
+                size: 30,
+                color: colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'No contacts found',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _searchController.text.trim().isEmpty
+                  ? 'Add someone to start your list.'
+                  : 'Try a different search.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 14,
+                color: colorScheme.secondaryText,
+              ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 48),
+                shape: const StadiumBorder(),
+              ),
+              onPressed: _openAddContact,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add contact'),
+            ),
+          ],
         ),
       ),
     );
@@ -1073,13 +1284,6 @@ class _HomePageState extends State<HomePage>
     final groupedEntries = _groupedFilteredContacts;
     final searchSuggestions = _buildSearchSuggestions();
     final isShowingSuggestions = searchSuggestions is! SizedBox;
-    final double screenWidth = MediaQuery.of(context).size.width;
-    final bool isSmallScreen = screenWidth < 390;
-
-    final double buttonSize = isSmallScreen ? 36.0 : 42.0;
-    final double buttonIconSize = isSmallScreen ? 20.0 : 23.0;
-    final double buttonSpacing = isSmallScreen ? 4.0 : 6.0;
-    final double titleSize = isSmallScreen ? 26.0 : 34.0;
 
     return HideOnScrollScaffold(
       appBar: _isBulkSelectMode
@@ -1153,389 +1357,171 @@ class _HomePageState extends State<HomePage>
                 const SizedBox(width: 14),
               ],
             )
-          : AppBar(
-              title: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Contacts',
-                  style: TextStyle(
-                    fontSize: titleSize,
-                    fontWeight: FontWeight.w800,
-                    color: Theme.of(context).colorScheme.onSurface,
-                    letterSpacing: -0.6,
-                  ),
-                ),
-              ),
-              titleSpacing: 22,
-              centerTitle: false,
-              elevation: 0,
-              backgroundColor: Colors.transparent,
-              toolbarHeight: 64,
-              actions: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 18),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      PopupMenuButton<_HomeMenuAction>(
-                        tooltip: 'More options',
-                        position: PopupMenuPosition.under,
-                        onSelected: (action) {
-                          switch (action) {
-                            case _HomeMenuAction.backup:
-                              _openRestoreSheet();
-                              break;
-                            case _HomeMenuAction.export:
-                              _openExportSheet();
-                              break;
-                          }
-                        },
-                        itemBuilder: (context) => const [
-                          PopupMenuItem(
-                            value: _HomeMenuAction.backup,
-                            child: Row(
-                              children: [
-                                Icon(Icons.history_rounded, size: 20),
-                                SizedBox(width: 12),
-                                Flexible(child: Text('Backup and restore')),
-                              ],
-                            ),
-                          ),
-                          PopupMenuItem(
-                            value: _HomeMenuAction.export,
-                            child: Row(
-                              children: [
-                                Icon(Icons.upload_rounded, size: 20),
-                                SizedBox(width: 12),
-                                Flexible(child: Text('Export')),
-                              ],
-                            ),
-                          ),
-                        ],
-                        child: SizedBox(
-                          width: 48,
-                          height: 48,
-                          child: Center(
-                            child: Container(
-                              width: buttonSize,
-                              height: buttonSize,
-                              decoration: BoxDecoration(
-                                color:
-                                    Theme.of(context).colorScheme.surfaceTint,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Icon(
-                                Icons.more_horiz_rounded,
-                                size: buttonIconSize,
-                                color: Theme.of(context).colorScheme.iconColor,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: buttonSpacing),
-                      _buildHeaderButton(
-                        icon: Icons.add_rounded,
-                        onTap: _openAddContact,
-                        backgroundColor: Theme.of(context).colorScheme.primary,
-                        iconColor: Theme.of(context).colorScheme.onPrimary,
-                        tooltip: 'Add contact',
-                        containerSize: buttonSize,
-                        iconSize: buttonIconSize,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 500),
-        switchInCurve: Curves.easeInOut,
-        switchOutCurve: Curves.easeOut,
-        child: (_isInitialLoad || _showRefreshSkeleton)
-            ? const HomePageSkeleton(key: ValueKey('home_skeleton'))
-            : RefreshIndicator(
-                key: const ValueKey('home_content'),
-                onRefresh: () => _fetchContacts(forceRefresh: true),
-                child: CustomScrollView(
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
-                        child: TextField(
-                          controller: _searchController,
-                          focusNode: _searchFocusNode,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                          decoration: InputDecoration(
-                            hintText: 'Search contacts…',
-                            hintStyle: TextStyle(
-                              color: Theme.of(context).colorScheme.outline,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            prefixIcon: Padding(
-                              padding: const EdgeInsets.only(
-                                left: 15,
-                                right: 11,
-                              ),
-                              child: Icon(
-                                Icons.search,
-                                color: Theme.of(context).colorScheme.outline,
-                                size: 19,
-                              ),
-                            ),
-                            prefixIconConstraints: const BoxConstraints(
-                              minWidth: 45,
-                              minHeight: 19,
-                            ),
-                            suffixIcon: _searchController.text.isNotEmpty
-                                ? IconButton(
-                                    icon: const Icon(Icons.clear, size: 18),
-                                    color:
-                                        Theme.of(context).colorScheme.outline,
-                                    onPressed: () {
-                                      _searchController.clear();
-                                    },
-                                  )
-                                : null,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(13),
-                              borderSide: BorderSide.none,
-                            ),
-                            filled: true,
-                            fillColor:
-                                Theme.of(context).colorScheme.surfaceTint,
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: 13,
-                              horizontal: 15,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (isShowingSuggestions)
-                      SliverPadding(
-                        padding: const EdgeInsets.symmetric(horizontal: 22),
-                        sliver: SliverToBoxAdapter(child: searchSuggestions),
-                      )
-                    else ...[
-                      SliverPadding(
-                        padding: const EdgeInsets.symmetric(horizontal: 22),
-                        sliver: SliverToBoxAdapter(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _buildTimeTrackerCard(),
-                              _buildReviewAlertCard(),
-                              const SizedBox(height: 16),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (groupedEntries.isNotEmpty)
-                        SliverPadding(
-                          padding: const EdgeInsets.symmetric(horizontal: 22),
-                          sliver: SliverList(
-                            delegate: SliverChildBuilderDelegate((
-                              context,
-                              index,
-                            ) {
-                              final entry = groupedEntries[index];
-                              final location = entry.key;
-                              final contactsInLocation = entry.value;
-                              final isExpanded =
-                                  _expandedLocations.contains(location);
-
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
-                                child: SmoothExpansionTile(
-                                  key: PageStorageKey<String>(location),
-                                  tilePadding: EdgeInsets.zero,
-                                  title: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          location,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 17,
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .onSurface,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .surfaceContainerLow,
-                                          borderRadius: BorderRadius.circular(
-                                            20,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          '${contactsInLocation.length}',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .outline,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  childrenPadding: const EdgeInsets.only(
-                                    top: 8,
-                                  ),
-                                  initiallyExpanded: isExpanded,
-                                  duration: const Duration(milliseconds: 400),
-                                  reverseDuration: const Duration(
-                                    milliseconds: 600,
-                                  ),
-                                  curve: Curves.fastOutSlowIn,
-                                  onExpansionChanged: (isExpanded) {
-                                    if (isExpanded) {
-                                      setState(() {
-                                        // Optimization: Expanded locations immediately display contacts since data
-                                        // is pre-loaded locally. This removes an artificial 500ms network simulation delay
-                                        // and its associated SkeletonLoader, removing a half-second UI bottleneck.
-                                        _expandedLocations.add(location);
-                                      });
-                                    } else {
-                                      setState(() {
-                                        _expandedLocations.remove(location);
-                                      });
-                                    }
-                                  },
-                                  itemCount: isExpanded
-                                      ? contactsInLocation.length
-                                      : (contactsInLocation.length > 5
-                                          ? 5
-                                          : contactsInLocation.length),
-                                  itemBuilder: (context, index) {
-                                    final contact = contactsInLocation[index];
-                                    final match = _activeMatches[contact.id];
-                                    return Padding(
-                                      padding: const EdgeInsets.only(
-                                        bottom: 12,
-                                      ),
-                                      child: PeopleCard(
-                                        key: contact.id == _anchorContactId
-                                            ? _anchorKey
-                                            : null,
-                                        contact: contact,
-                                        onTap: _isBulkSelectMode
-                                            ? () {
-                                                setState(() {
-                                                  if (_selectedContactIds
-                                                      .contains(contact.id)) {
-                                                    _selectedContactIds.remove(
-                                                      contact.id,
-                                                    );
-                                                  } else {
-                                                    _selectedContactIds.add(
-                                                      contact.id,
-                                                    );
-                                                  }
-                                                });
-                                              }
-                                            : () => _navigateToContactDetails(
-                                                  contact,
-                                                ),
-                                        onLongPress: () {
-                                          if (!_isBulkSelectMode) {
-                                            setState(() {
-                                              _isBulkSelectMode = true;
-                                              _selectedContactIds.add(
-                                                contact.id,
-                                              );
-                                            });
-                                          }
-                                        },
-                                        trailing: _isBulkSelectMode
-                                            ? Checkbox(
-                                                value: _selectedContactIds
-                                                    .contains(contact.id),
-                                                onChanged: (bool? checked) {
-                                                  setState(() {
-                                                    if (checked == true) {
-                                                      _selectedContactIds.add(
-                                                        contact.id,
-                                                      );
-                                                    } else {
-                                                      _selectedContactIds
-                                                          .remove(contact.id);
-                                                    }
-                                                  });
-                                                },
-                                                activeColor: Theme.of(context)
-                                                    .colorScheme
-                                                    .primary,
-                                              )
-                                            : null,
-                                        highlightLabel: match?.matchDescription,
-                                        highlightText: match?.snippet,
-                                      ),
-                                    );
-                                  },
-                                ),
-                              );
-                            }, childCount: groupedEntries.length),
-                          ),
-                        )
-                      else
-                        SliverFillRemaining(
-                          hasScrollBody: false,
-                          child: Center(
+          // Zero height: keeps the status bar inset and icon style while the
+          // shared page header sits at the top of the body.
+          : AppBar(toolbarHeight: 0),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _isBulkSelectMode ? const SizedBox.shrink() : _buildHeader(),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 500),
+              switchInCurve: Curves.easeInOut,
+              switchOutCurve: Curves.easeOut,
+              child: (_isInitialLoad || _showRefreshSkeleton)
+                  ? const HomePageSkeleton(key: ValueKey('home_skeleton'))
+                  : RefreshIndicator(
+                      key: const ValueKey('home_content'),
+                      onRefresh: () => _fetchContacts(forceRefresh: true),
+                      child: CustomScrollView(
+                        slivers: [
+                          SliverToBoxAdapter(
                             child: Padding(
-                              padding: const EdgeInsets.only(bottom: 48),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.person_off_outlined,
-                                    size: 48,
-                                    color:
-                                        Theme.of(context).colorScheme.outline,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 20),
+                              child: TextField(
+                                controller: _searchController,
+                                focusNode: _searchFocusNode,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
+                                  color:
+                                      Theme.of(context).colorScheme.onSurface,
+                                ),
+                                decoration: InputDecoration(
+                                  hintText: 'Search contacts…',
+                                  hintStyle: TextStyle(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .secondaryText,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
                                   ),
-                                  const SizedBox(height: 16),
-                                  Text(
-                                    'No contacts found',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyLarge
-                                        ?.copyWith(
+                                  isDense: true,
+                                  constraints:
+                                      const BoxConstraints(minHeight: 46),
+                                  prefixIcon: Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 15,
+                                      right: 11,
+                                    ),
+                                    child: Icon(
+                                      Icons.search,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .secondaryText,
+                                      size: 20,
+                                    ),
+                                  ),
+                                  prefixIconConstraints: const BoxConstraints(
+                                    minWidth: 45,
+                                    minHeight: 19,
+                                  ),
+                                  suffixIcon: _searchController.text.isNotEmpty
+                                      ? IconButton(
+                                          icon:
+                                              const Icon(Icons.clear, size: 18),
                                           color: Theme.of(context)
                                               .colorScheme
                                               .outline,
-                                        ),
+                                          onPressed: () {
+                                            _searchController.clear();
+                                          },
+                                        )
+                                      : null,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(13),
+                                    borderSide: BorderSide.none,
                                   ),
-                                ],
+                                  filled: true,
+                                  fillColor:
+                                      Theme.of(context).colorScheme.surfaceTint,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                    horizontal: 15,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
-                    const SliverToBoxAdapter(child: SizedBox(height: 80)),
-                  ],
-                ),
-              ),
+                          if (isShowingSuggestions)
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                              sliver:
+                                  SliverToBoxAdapter(child: searchSuggestions),
+                            )
+                          else ...[
+                            SliverPadding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 20),
+                              sliver: SliverToBoxAdapter(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    _buildTimeTrackerCard(),
+                                    _buildReviewAlertCard(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (groupedEntries.isNotEmpty) ...[
+                              const SliverToBoxAdapter(
+                                child: CrispSectionTitle('By place'),
+                              ),
+                              SliverPadding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 20),
+                                // One card around all groups; a sliver decoration
+                                // keeps the groups lazily built.
+                                sliver: DecoratedSliver(
+                                  decoration: BoxDecoration(
+                                    border: Border.all(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .cardBorder,
+                                    ),
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                  sliver: SliverPadding(
+                                    padding: const EdgeInsets.all(1),
+                                    sliver: SliverList(
+                                      delegate: SliverChildBuilderDelegate(
+                                        (context, index) => Column(
+                                          children: [
+                                            if (index > 0)
+                                              Divider(
+                                                height: 1,
+                                                thickness: 1,
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .hairline,
+                                              ),
+                                            _buildLocationGroup(
+                                              groupedEntries[index],
+                                            ),
+                                          ],
+                                        ),
+                                        childCount: groupedEntries.length,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ] else
+                              SliverFillRemaining(
+                                hasScrollBody: false,
+                                child: _buildEmptyState(),
+                              ),
+                          ],
+                          const SliverToBoxAdapter(child: SizedBox(height: 80)),
+                        ],
+                      ),
+                    ),
+            ),
+          ),
+        ],
       ),
     );
   }

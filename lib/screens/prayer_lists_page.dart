@@ -11,7 +11,9 @@ import '../services/contact_service.dart';
 import '../services/reminder_coordinator.dart';
 import '../widgets/add_people_to_prayer_list_sheet.dart';
 import '../widgets/contact_prayed_sheet.dart';
+import '../widgets/crisp_page_header.dart';
 import '../widgets/crisp_toast.dart';
+import '../widgets/prayer_empty_state.dart';
 import '../widgets/skeleton_loader.dart';
 import 'contact_details_page.dart';
 
@@ -217,116 +219,98 @@ class _PrayerListPageState extends State<PrayerListPage> {
       body: SafeArea(
         child: Column(
           children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: scheme.cardBorder)),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      if (Navigator.of(context).canPop())
-                        Transform.translate(
-                          offset: const Offset(-12, 0),
-                          child: IconButton(
-                            tooltip: 'Back',
-                            constraints: const BoxConstraints.tightFor(
-                              width: 48,
-                              height: 48,
-                            ),
-                            icon: const Icon(Icons.chevron_left, size: 26),
-                            onPressed: () => Navigator.of(context).maybePop(),
-                          ),
+            CrispPageHeader(
+              title: 'Prayer list',
+              subtitle: _isLoading
+                  ? null
+                  : n == 0
+                      ? 'No one yet'
+                      : n == 1
+                          ? '1 person'
+                          : '$n people',
+              leading: Navigator.of(context).canPop()
+                  ? Transform.translate(
+                      offset: const Offset(-12, 0),
+                      child: IconButton(
+                        tooltip: 'Back',
+                        constraints: const BoxConstraints.tightFor(
+                          width: 48,
+                          height: 48,
                         ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Prayer list',
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.48,
-                              ),
-                            ),
-                            Text(
-                              n == 1 ? '1 person' : '$n people',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: scheme.secondaryText,
-                              ),
-                            ),
-                          ],
-                        ),
+                        icon: const Icon(Icons.chevron_left, size: 26),
+                        onPressed: () => Navigator.of(context).maybePop(),
                       ),
-                      Material(
-                        color: scheme.primary,
-                        shape: const CircleBorder(),
-                        child: IconButton(
-                          tooltip: 'Add people',
-                          constraints: const BoxConstraints.tightFor(
-                            width: 48,
-                            height: 48,
-                          ),
-                          color: scheme.onPrimary,
-                          icon: const Icon(Icons.add, size: 22),
-                          onPressed: _addContacts,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    height: 48,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    decoration: BoxDecoration(
-                      color: scheme.hairline,
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.search,
-                          size: 17,
-                          color: scheme.secondaryText,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: SizedBox(
-                            height: 48,
-                            child: TextField(
-                              onChanged: (v) => setState(() => _query = v),
-                              style: const TextStyle(fontSize: 14),
-                              decoration: InputDecoration(
-                                hintText: 'Search people',
-                                hintStyle: TextStyle(
-                                  color: scheme.secondaryText,
-                                ),
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                filled: false,
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  vertical: 16,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+                    )
+                  : null,
+              actions: [
+                CrispHeaderButton(
+                  icon: Icons.add,
+                  tooltip: 'Add people',
+                  primary: true,
+                  onPressed: _addContacts,
+                ),
+              ],
             ),
+            _buildSearchField(scheme),
+            const SizedBox(height: 8),
             Expanded(
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 300),
                 child: _buildBody(scheme),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// A 46px tinted field inside a 48px touch target.
+  Widget _buildSearchField(ColorScheme scheme) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: SizedBox(
+        height: 48,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              top: 1,
+              bottom: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: scheme.surfaceTint,
+                  borderRadius: BorderRadius.circular(13),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  Icon(Icons.search, size: 20, color: scheme.secondaryText),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: SizedBox(
+                      height: 48,
+                      child: TextField(
+                        onChanged: (v) => setState(() => _query = v),
+                        style: const TextStyle(fontSize: 15),
+                        decoration: InputDecoration(
+                          hintText: 'Search people',
+                          hintStyle: TextStyle(color: scheme.secondaryText),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          filled: false,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 15,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -345,13 +329,25 @@ class _PrayerListPageState extends State<PrayerListPage> {
         ? _contacts
         : _contacts.where((c) => c.fullName.toLowerCase().contains(q)).toList();
 
+    if (_contacts.isEmpty) {
+      return PrayerEmptyState(
+        key: const ValueKey('empty'),
+        icon: Icons.people_outline_rounded,
+        title: 'Your prayer list is empty',
+        message: 'Add the people you want to pray for regularly. '
+            'They\'ll show up here each day.',
+        action: PrayerEmptyState.addButton(
+          label: 'Add people',
+          onPressed: _addContacts,
+        ),
+      );
+    }
+
     if (visible.isEmpty) {
       return Center(
-        key: const ValueKey('empty'),
+        key: const ValueKey('no-match'),
         child: Text(
-          _contacts.isEmpty
-              ? 'No one on your prayer list yet.\nTap + to add people.'
-              : 'No people match.',
+          'No people match.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 13.5, color: scheme.secondaryText),
         ),
@@ -360,7 +356,7 @@ class _PrayerListPageState extends State<PrayerListPage> {
 
     return ListView.builder(
       key: const ValueKey('list'),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       itemCount: visible.length,
       itemBuilder: (context, index) {
         final contact = visible[index];
