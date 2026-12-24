@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.32.0](https://github.com/Shir0o/bnpb/compare/v1.31.0...v1.32.0) (2026-12-24)
+
+
+### Features
+
+* **ui:** polish main screens ([#462](https://github.com/Shir0o/bnpb/issues/462)) ([6f0be6f](https://github.com/Shir0o/bnpb/commit/6f0be6f7723db97acc9978e9a8259ebb31ee9a5d))
+
 ## [1.31.0](https://github.com/Shir0o/bnpb/compare/v1.30.1...v1.31.0) (2026-12-24)
 
 
