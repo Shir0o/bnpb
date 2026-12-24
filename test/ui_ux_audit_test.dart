@@ -629,11 +629,11 @@ void main() {
       await checkpoint('settings after notification settings');
 
       await tapSettingsItem('Enable passcode', 'set passcode dialog');
-      expect(find.text('Set Passcode'), findsOneWidget);
+      expect(find.text('Set passcode'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await checkpoint('settings after passcode dialog');
-      expect(find.text('Set Passcode'), findsNothing);
+      expect(find.text('Set passcode'), findsNothing);
 
       await tapSettingsItem('Export options', 'settings export sheet');
       expect(find.byType(ExportOptionsSheet), findsOneWidget);
@@ -643,11 +643,11 @@ void main() {
       expect(find.byType(ExportOptionsSheet), findsNothing);
 
       await tapSettingsItem('Securely purge all data', 'purge data dialog');
-      expect(find.text('Purge All Data?'), findsOneWidget);
+      expect(find.text('Purge all data?'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await checkpoint('settings after purge dialog');
-      expect(find.text('Purge All Data?'), findsNothing);
+      expect(find.text('Purge all data?'), findsNothing);
 
       await tapSettingsItem('Privacy policy', 'privacy policy');
       expect(find.text('Privacy & usage'), findsOneWidget);

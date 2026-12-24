@@ -56,6 +56,9 @@ class ContactGap {
     required this.lastInteractionAt,
     required this.gap,
     this.hasFollowUp = false,
+    this.contact,
+    this.followUpAt,
+    this.followUpNote,
   });
 
   final String contactId;
@@ -64,6 +67,12 @@ class ContactGap {
   final DateTime? lastInteractionAt;
   final Duration? gap;
   final bool hasFollowUp;
+  final Contact? contact;
+
+  /// When the latest follow-up is due, and the summary of the interaction
+  /// that set it.
+  final DateTime? followUpAt;
+  final String? followUpNote;
 
   bool get hasNeverInteracted => lastInteractionAt == null;
 }
@@ -119,6 +128,7 @@ class AnalyticsRepository {
 
       DateTime? latestInteraction;
       DateTime? latestFollowUp;
+      String? followUpNote;
 
       for (final Interaction interaction in contact.interactions) {
         final occurredAt = interaction.occurredAt;
@@ -127,6 +137,7 @@ class AnalyticsRepository {
           if (latestFollowUp == null ||
               interaction.followUpAt!.isAfter(latestFollowUp)) {
             latestFollowUp = interaction.followUpAt;
+            followUpNote = interaction.summary;
           }
         }
 
@@ -185,6 +196,9 @@ class AnalyticsRepository {
               (latestFollowUp.isAfter(now) ||
                   latestInteraction == null ||
                   latestInteraction.isBefore(latestFollowUp)),
+          contact: contact,
+          followUpAt: latestFollowUp,
+          followUpNote: followUpNote,
         ),
       );
     }
