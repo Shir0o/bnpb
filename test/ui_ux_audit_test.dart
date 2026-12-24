@@ -12,6 +12,7 @@ import 'package:bnpb/db/daos/prayer_list_dao.dart';
 import 'package:bnpb/db/db_helper.dart';
 import 'package:bnpb/main.dart';
 import 'package:bnpb/models/contact.dart';
+import 'package:bnpb/models/contact_stage.dart';
 import 'package:bnpb/models/interaction.dart';
 import 'package:bnpb/models/notification_preference.dart';
 import 'package:bnpb/models/prayer_request.dart';
@@ -440,6 +441,22 @@ void main() {
       await tester.tap(sarahCard);
       await checkpoint('contact details');
       expect(find.byType(ContactDetailsPage), findsOneWidget);
+      for (final stage in ContactStage.values) {
+        final stageChip = find.text(stage.shortLabel);
+        expect(
+          stageChip,
+          findsOneWidget,
+          reason: 'Stage chip "${stage.shortLabel}" should be visible in $name',
+        );
+        final rect = tester.getRect(stageChip);
+        expect(
+          rect.left >= 0 && rect.right <= size.width,
+          isTrue,
+          reason:
+              'Stage chip "${stage.shortLabel}" must be horizontally contained '
+              'within the viewport in $name (rect: $rect, width: ${size.width})',
+        );
+      }
     }
 
     try {

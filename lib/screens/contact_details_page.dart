@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -995,43 +993,17 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
               ],
             ),
             const SizedBox(height: 10),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                const spacing = 4.0;
-                final stageCount = ContactStage.values.length;
-                // Keep every chip at least 48dp wide; on very narrow screens
-                // the row scrolls horizontally instead of shrinking below the
-                // Android minimum tap target.
-                final chipWidth = math.max(
-                  48.0,
-                  (constraints.maxWidth - spacing * (stageCount - 1)) /
-                      stageCount,
-                );
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < stageCount; i++) ...[
-                          if (i > 0) const SizedBox(width: spacing),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minWidth: chipWidth,
-                              minHeight: 48.0,
-                            ),
-                            child: _buildStageChip(
-                              index: i,
-                              currentIndex: currentIndex,
-                              onTap: () => _setStage(ContactStage.values[i]),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+            Wrap(
+              spacing: 8.0,
+              runSpacing: 8.0,
+              children: [
+                for (var i = 0; i < ContactStage.values.length; i++)
+                  _buildStageChip(
+                    index: i,
+                    currentIndex: currentIndex,
+                    onTap: () => _setStage(ContactStage.values[i]),
                   ),
-                );
-              },
+              ],
             ),
           ],
         ),
@@ -1065,25 +1037,33 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
             ? colorScheme.primary
             : colorScheme.onSurfaceVariant;
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(9),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(color: border),
-        ),
-        child: Text(
-          stage.shortLabel,
-          maxLines: 1,
-          softWrap: false,
-          style: TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w700,
-            color: fg,
+    return Semantics(
+      button: true,
+      selected: isActive,
+      label: stage.label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 48.0, minHeight: 48.0),
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: border),
+          ),
+          child: Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
+            child: Text(
+              stage.shortLabel,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12.0,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
+            ),
           ),
         ),
       ),
