@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.30.1](https://github.com/Shir0o/bnpb/compare/v1.30.0...v1.30.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ui:** wrap contact detail stage chips to prevent clipping ([#458](https://github.com/Shir0o/bnpb/issues/458)) ([c09d476](https://github.com/Shir0o/bnpb/commit/c09d4768c4ec1b4e2da4aba09ab597f9afb67e18))
+
 ## [1.30.0](https://github.com/Shir0o/bnpb/compare/v1.29.5...v1.30.0) (2026-12-23)
 
 
