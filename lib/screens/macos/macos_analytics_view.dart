@@ -67,7 +67,16 @@ class _MacOSAnalyticsViewState extends State<MacOSAnalyticsView> {
                       ),
                       const SizedBox(height: 18),
                       const PeriodReviewCard(),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 22),
+                      Text(
+                        'Follow-up reminders',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 17,
+                          color: colorScheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
                       if (summary == null)
                         Text(
                           'Could not load analytics.',

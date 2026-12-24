@@ -11,6 +11,8 @@ import '../main.dart'
         themeModeNotifier,
         updateThemeMode,
         CrispColorScheme;
+import '../app_version.dart';
+import '../widgets/crisp_page_header.dart';
 import '../widgets/crisp_switch.dart';
 import '../widgets/crisp_toast.dart';
 import '../db/db_helper.dart';
@@ -188,31 +190,21 @@ class _SettingsPageState extends State<SettingsPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final colorScheme = Theme.of(context).colorScheme;
-    final double screenWidth = MediaQuery.of(context).size.width;
-    final bool isSmallScreen = screenWidth < 390;
-    final double titleSize = isSmallScreen ? 26.0 : 34.0;
-
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Settings',
-          style: TextStyle(
-            fontSize: titleSize,
-            fontWeight: FontWeight.w800,
-            color: colorScheme.onSurface,
-            letterSpacing: -0.6,
-          ),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const CrispPageHeader(title: 'Settings'),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 300),
+                child: _buildBody(),
+              ),
+            ),
+          ],
         ),
-        titleSpacing: 22,
-        centerTitle: false,
-        elevation: 0,
-        backgroundColor: Colors.transparent,
-        toolbarHeight: 64,
-      ),
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 300),
-        child: _buildBody(),
       ),
     );
   }
@@ -223,18 +215,22 @@ class _SettingsPageState extends State<SettingsPage>
     }
 
     final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
     return RefreshIndicator(
       key: const ValueKey('content'),
       onRefresh: _load,
       child: ListTileTheme.merge(
-        titleTextStyle: TextStyle(
+        iconColor: colorScheme.iconColor,
+        horizontalTitleGap: 14,
+        minTileHeight: 60,
+        titleTextStyle: textTheme.bodyLarge?.copyWith(
           fontSize: 15,
           fontWeight: FontWeight.w700,
           color: colorScheme.onSurface,
         ),
-        subtitleTextStyle: TextStyle(
-          fontSize: 12.5,
-          color: colorScheme.outline,
+        subtitleTextStyle: textTheme.bodyMedium?.copyWith(
+          fontSize: 13,
+          color: colorScheme.secondaryText,
         ),
         child: ListView(
           padding: EdgeInsets.zero,
@@ -245,13 +241,11 @@ class _SettingsPageState extends State<SettingsPage>
             _buildCardGroup(
               children: [
                 _buildGlobalRemindersTile(context),
-                if (_supportsExactAlarmPermission) ...[
-                  const Divider(height: 1, indent: 16, endIndent: 16),
+                if (_supportsExactAlarmPermission)
                   _buildExactAlarmTile(context),
-                ],
-                const Divider(height: 1, indent: 16, endIndent: 16),
                 ListTile(
-                  leading: const Icon(Icons.person_pin_circle_outlined),
+                  leading: _rowIcon(Icons.person_pin_circle_outlined),
+                  trailing: _chevron(),
                   title: const Text('Contact & category overrides'),
                   subtitle: const Text(
                     'Customize reminders for a specific person or category',
@@ -264,38 +258,34 @@ class _SettingsPageState extends State<SettingsPage>
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-            _buildSectionHeader('Sync & Backup'),
+            _buildSectionHeader('Sync & backup'),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
               child: _buildSyncSegmentedButton(),
             ),
             _buildSyncGroup(context),
-            const SizedBox(height: 16),
             _buildSectionHeader('Security'),
-            _buildCardGroup(children: [_buildSecurityGroup(context)]),
-            const SizedBox(height: 16),
+            _buildCardGroup(children: _buildSecurityRows(context)),
             _buildSectionHeader('Display'),
             _buildCardGroup(
               children: [
                 _buildDarkModeTile(context),
-                const Divider(height: 1, indent: 16, endIndent: 16),
                 _buildFontSizeTile(context),
               ],
             ),
-            const SizedBox(height: 16),
             _buildSectionHeader('Data'),
             _buildCardGroup(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.ios_share_outlined),
+                  leading: _rowIcon(Icons.ios_share_outlined),
+                  trailing: _chevron(),
                   title: const Text('Export options'),
                   subtitle: const Text('CSV, PDF, JSON, or encrypted archive'),
                   onTap: _isPurging ? null : _openExportOptions,
                 ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
                 ListTile(
-                  leading: const Icon(Icons.hub_outlined),
+                  leading: _rowIcon(Icons.hub_outlined),
+                  trailing: _chevron(),
                   title: const Text('AI connector'),
                   subtitle: const Text(
                     'Let an AI app look up contacts and suggest changes',
@@ -308,9 +298,8 @@ class _SettingsPageState extends State<SettingsPage>
                             ),
                           ),
                 ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
                 ListTile(
-                  leading: const Icon(Icons.delete_forever_outlined),
+                  leading: _rowIcon(Icons.delete_forever_outlined, error: true),
                   title: const Text('Securely purge all data'),
                   textColor: Theme.of(context).colorScheme.error,
                   iconColor: Theme.of(context).colorScheme.error,
@@ -318,12 +307,12 @@ class _SettingsPageState extends State<SettingsPage>
                 ),
               ],
             ),
-            const SizedBox(height: 16),
             _buildSectionHeader('About'),
             _buildCardGroup(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.privacy_tip_outlined),
+                  leading: _rowIcon(Icons.privacy_tip_outlined),
+                  trailing: _chevron(),
                   title: const Text('Privacy policy'),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
@@ -331,11 +320,17 @@ class _SettingsPageState extends State<SettingsPage>
                     ),
                   ),
                 ),
-                const Divider(height: 1, indent: 16, endIndent: 16),
                 ListTile(
-                  leading: const Icon(Icons.info_outline),
+                  leading: _rowIcon(Icons.info_outline),
                   title: const Text('Version'),
-                  subtitle: const Text('1.12.1'),
+                  trailing: Text(
+                    appVersion,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.secondaryText,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -348,16 +343,33 @@ class _SettingsPageState extends State<SettingsPage>
 
   Widget _buildSectionHeader(String title) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 16, 22, 10),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
       child: Text(
         title.toUpperCase(),
         style: TextStyle(
-          fontSize: 12,
+          fontSize: 12.5,
           fontWeight: FontWeight.w700,
-          letterSpacing: 1.2,
+          letterSpacing: 0.6,
           color: Theme.of(context).colorScheme.secondaryText,
         ),
       ),
+    );
+  }
+
+  Widget _rowIcon(IconData icon, {bool error = false}) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Icon(
+      icon,
+      size: 21,
+      color: error ? colorScheme.error : colorScheme.iconColor,
+    );
+  }
+
+  Widget _chevron() {
+    return Icon(
+      Icons.chevron_right_rounded,
+      size: 18,
+      color: Theme.of(context).colorScheme.secondaryText,
     );
   }
 
@@ -367,7 +379,7 @@ class _SettingsPageState extends State<SettingsPage>
       builder: (context, themeMode, child) {
         final isDark = themeMode == ThemeMode.dark;
         return ListTile(
-          leading: const Icon(Icons.dark_mode_outlined),
+          leading: _rowIcon(Icons.dark_mode_outlined),
           title: const Text('Dark mode'),
           subtitle: Text(
             isDark
@@ -394,7 +406,7 @@ class _SettingsPageState extends State<SettingsPage>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ListTile(
-              leading: const Icon(Icons.format_size_outlined),
+              leading: _rowIcon(Icons.format_size_outlined),
               title: const Text('Font size'),
               trailing: Text(
                 '${currentSize.toStringAsFixed(0)} px',
@@ -436,8 +448,12 @@ class _SettingsPageState extends State<SettingsPage>
   }
 
   Widget _buildGlobalRemindersTile(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return ExpansionTile(
-      leading: const Icon(Icons.notifications_none_outlined),
+      leading: _rowIcon(Icons.notifications_none_outlined),
+      textColor: colorScheme.onSurface,
+      iconColor: colorScheme.iconColor,
+      collapsedIconColor: colorScheme.secondaryText,
       title: const Text('Global reminder defaults'),
       subtitle: const Text('Base settings for all notifications'),
       shape: const Border(),
@@ -461,7 +477,7 @@ class _SettingsPageState extends State<SettingsPage>
 
   Widget _buildExactAlarmTile(BuildContext context) {
     return ListTile(
-      leading: const Icon(Icons.timer_outlined),
+      leading: _rowIcon(Icons.timer_outlined),
       title: const Text('Precise scheduling'),
       subtitle: const Text('Ensure reminders fire at the exact minute'),
       trailing: CrispSwitch(
@@ -482,10 +498,10 @@ class _SettingsPageState extends State<SettingsPage>
       children: [
         if (isLocal)
           ListTile(
-            leading: const Icon(Icons.location_on_outlined),
-            title: const Text('Sync Location'),
+            leading: _rowIcon(Icons.location_on_outlined),
+            title: const Text('Sync location'),
             subtitle: Text(_syncPath ?? 'Not set'),
-            trailing: const Icon(Icons.edit_outlined, size: 20),
+            trailing: _chevron(),
             onTap: () async {
               await SyncService().setSyncDirectory();
               await _loadSyncState();
@@ -511,7 +527,7 @@ class _SettingsPageState extends State<SettingsPage>
                     backgroundImage: NetworkImage(_googleUser!.photoUrl ?? ''),
                     radius: 12,
                   )
-                : const Icon(Icons.account_circle_outlined),
+                : _rowIcon(Icons.account_circle_outlined),
             title: Text(_googleUser?.displayName ?? 'Sign in to sync'),
             subtitle: Text(_googleUser?.email ?? 'Google Drive integration'),
             trailing: TextButton(
@@ -530,12 +546,11 @@ class _SettingsPageState extends State<SettingsPage>
                 }
                 await _loadSyncState();
               },
-              child: Text(_googleUser == null ? 'Sign In' : 'Sign Out'),
+              child: Text(_googleUser == null ? 'Sign in' : 'Sign out'),
             ),
           ),
-        const Divider(height: 1, indent: 16, endIndent: 16),
         ListTile(
-          leading: const Icon(Icons.history),
+          leading: _rowIcon(Icons.history),
           title: const Text('Last sync status'),
           subtitle: Text(lastSyncStr),
           trailing: _isUpdating
@@ -550,17 +565,15 @@ class _SettingsPageState extends State<SettingsPage>
                   onPressed: _performSync,
                 ),
         ),
-        const Divider(height: 1, indent: 16, endIndent: 16),
         ListTile(
-          leading: const Icon(Icons.lock_outline),
+          leading: _rowIcon(Icons.lock_outline),
           title: const Text('Sync encryption'),
           subtitle: Text(syncEncryptionSummary(_syncEncryption, _syncSkipped)),
-          trailing: const Icon(Icons.chevron_right, size: 20),
+          trailing: _chevron(),
           onTap: _openSyncEncryption,
         ),
-        const Divider(height: 1, indent: 16, endIndent: 16),
         ListTile(
-          leading: const Icon(Icons.timer_outlined),
+          leading: _rowIcon(Icons.timer_outlined),
           title: const Text('Time tracking'),
           subtitle: Text(
             _timeTrackerService.hasStagedCandidates
@@ -581,7 +594,7 @@ class _SettingsPageState extends State<SettingsPage>
           },
         ),
         ListTile(
-          leading: const Icon(Icons.tag_outlined),
+          leading: _rowIcon(Icons.tag_outlined),
           title: const Text('Contact name markers'),
           subtitle: Text(
             'Names after "$_sttMarkers" are matched to contacts. '
@@ -596,7 +609,8 @@ class _SettingsPageState extends State<SettingsPage>
         ),
         if (_dismissedRecordCount > 0)
           ListTile(
-            leading: const Icon(Icons.restore_from_trash_outlined),
+            leading: _rowIcon(Icons.restore_from_trash_outlined),
+            trailing: _chevron(),
             title: const Text('Dismissed records'),
             subtitle: Text(
               '$_dismissedRecordCount dismissed record(s). '
@@ -605,7 +619,7 @@ class _SettingsPageState extends State<SettingsPage>
             onTap: _openDismissedRecords,
           ),
         ListTile(
-          leading: const Icon(Icons.send_to_mobile_outlined),
+          leading: _rowIcon(Icons.send_to_mobile_outlined),
           title: const Text('Resend review queue'),
           subtitle: const Text(
             'Send the pending review records to your other devices on this '
@@ -649,7 +663,7 @@ class _SettingsPageState extends State<SettingsPage>
           builder: (dialogCtx, setDialogState) {
             updateDialogState = setDialogState;
             return AlertDialog(
-              title: const Text('Time Tracking Folder'),
+              title: const Text('Time tracking folder'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -663,7 +677,7 @@ class _SettingsPageState extends State<SettingsPage>
                     TextField(
                       controller: controller,
                       decoration: const InputDecoration(
-                        labelText: 'Drive Folder Name',
+                        labelText: 'Drive folder name',
                         hintText: 'Time track',
                         border: OutlineInputBorder(),
                       ),
@@ -757,7 +771,7 @@ class _SettingsPageState extends State<SettingsPage>
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: const Text('Contact Name Markers'),
+        title: const Text('Contact name markers'),
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -1011,43 +1025,45 @@ class _SettingsPageState extends State<SettingsPage>
     CrispToast.showOnOverlay(overlay, 'Dismissed records cleared');
   }
 
-  Widget _buildSecurityGroup(BuildContext context) {
-    return Column(
-      children: [
+  List<Widget> _buildSecurityRows(BuildContext context) {
+    return [
+      ListTile(
+        leading: _rowIcon(Icons.lock_outline),
+        title: Text(_hasPasscode ? 'Change passcode' : 'Enable passcode'),
+        trailing: _chevron(),
+        onTap: _promptForPasscode,
+      ),
+      if (_hasPasscode)
         ListTile(
-          leading: const Icon(Icons.lock_outline),
-          title: Text(_hasPasscode ? 'Change passcode' : 'Enable passcode'),
-          onTap: _promptForPasscode,
-        ),
-        if (_hasPasscode) ...[
-          const Divider(height: 1, indent: 16, endIndent: 16),
-          ListTile(
-            leading: const Icon(Icons.fingerprint),
-            title: const Text('Biometric unlock'),
-            trailing: CrispSwitch(
-              value: _biometricEnabled,
-              onChanged: _biometricAvailable ? _toggleBiometrics : null,
-            ),
+          leading: _rowIcon(Icons.fingerprint),
+          title: const Text('Biometric unlock'),
+          trailing: CrispSwitch(
+            value: _biometricEnabled,
+            onChanged: _biometricAvailable ? _toggleBiometrics : null,
           ),
-        ],
-      ],
-    );
+        ),
+    ];
   }
 
   Widget _buildCardGroup({required List<Widget> children}) {
     final colorScheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Material(
         color: colorScheme.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(18),
           side: BorderSide(color: colorScheme.cardBorder, width: 1),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) Divider(height: 1, color: colorScheme.hairline),
+              children[i],
+            ],
+          ],
         ),
       ),
     );
@@ -1055,29 +1071,31 @@ class _SettingsPageState extends State<SettingsPage>
 
   Widget _buildSyncSegmentedButton() {
     final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceTint,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      padding: const EdgeInsets.all(4),
-      child: Row(
-        children: [
-          Expanded(
-            child: _buildSyncSegment(
-              type: SyncType.local,
-              label: 'Local',
-              icon: Icons.folder_outlined,
+    // Segments draw 40 tall; their 4px inset is part of the 48dp tap target.
+    return Material(
+      color: colorScheme.surfaceTint,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: _buildSyncSegment(
+                type: SyncType.local,
+                label: 'Local',
+                icon: Icons.folder_outlined,
+              ),
             ),
-          ),
-          Expanded(
-            child: _buildSyncSegment(
-              type: SyncType.googleDrive,
-              label: 'Google Drive',
-              icon: Icons.cloud_outlined,
+            const SizedBox(width: 4),
+            Expanded(
+              child: _buildSyncSegment(
+                type: SyncType.googleDrive,
+                label: 'Google Drive',
+                icon: Icons.cloud_outlined,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1098,39 +1116,39 @@ class _SettingsPageState extends State<SettingsPage>
       button: true,
       selected: isSelected,
       onTap: () => _selectSyncType(type),
-      child: Material(
-        color: isSelected ? colorScheme.surface : Colors.transparent,
-        elevation: isSelected ? 1.0 : 0.0,
-        shadowColor: colorScheme.shadow.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(9),
-        child: InkWell(
-          excludeFromSemantics: true,
-          borderRadius: BorderRadius.circular(9),
-          onTap: () => _selectSyncType(type),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
+      child: InkWell(
+        excludeFromSemantics: true,
+        borderRadius: BorderRadius.circular(11),
+        onTap: () => _selectSyncType(type),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: isSelected ? colorScheme.surface : null,
+              borderRadius: BorderRadius.circular(11),
+            ),
             child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(icon, size: 16, color: foreground),
-                      const SizedBox(width: 6),
-                      Text(
-                        label,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: foreground,
-                        ),
+              heightFactor: 1,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 16, color: foreground),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: foreground,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1291,7 +1309,7 @@ class _SettingsPageState extends State<SettingsPage>
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Enable Exact Alarms?'),
+          title: const Text('Enable exact alarms?'),
           content: const Text(
             'This ensures reminders fire at the precise minute on Android 12+.',
           ),
@@ -1325,7 +1343,7 @@ class _SettingsPageState extends State<SettingsPage>
         builder: (context, value, _) {
           final valid = SecurityService.isValidPasscode(value.text);
           return AlertDialog(
-            title: const Text('Set Passcode'),
+            title: const Text('Set passcode'),
             content: TextField(
               controller: controller,
               obscureText: true,
@@ -1378,7 +1396,7 @@ class _SettingsPageState extends State<SettingsPage>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Purge All Data?'),
+        title: const Text('Purge all data?'),
         content: const Text(
           'This will delete all contacts, interactions, and settings. This cannot be undone.',
         ),

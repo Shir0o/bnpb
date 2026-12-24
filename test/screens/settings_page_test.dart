@@ -234,7 +234,7 @@ void main() {
       await tester.tap(folderButton);
       await tester.pumpAndSettle();
 
-      expect(find.text('Time Tracking Folder'), findsOneWidget);
+      expect(find.text('Time tracking folder'), findsOneWidget);
       expect(find.byType(TextField), findsOneWidget);
 
       // Save folder
@@ -349,7 +349,7 @@ void main() {
 
         await tester.tap(find.text('Local'));
         await tester.pumpAndSettle();
-        expect(find.text('Sync Location'), findsOneWidget);
+        expect(find.text('Sync location'), findsOneWidget);
         expect(prefs.getString('sync_type'), 'local');
       }
     },
