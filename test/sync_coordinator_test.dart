@@ -134,7 +134,8 @@ void main() {
     expect((json['interactions'] as List).first['summary'], 'Met');
   });
 
-  test('sync passphrase encrypts exports and wrong-key files stay unprocessed', () async {
+  test('sync passphrase encrypts exports and wrong-key files stay unprocessed',
+      () async {
     final now = DateTime.now().toUtc();
     fakeDb.contacts.add(
       Contact(id: 'c1', firstName: 'John', lastName: 'Doe', updatedAt: now),
@@ -149,7 +150,8 @@ void main() {
         .listSync()
         .whereType<File>()
         .firstWhere((f) => f.path.endsWith('_data.json'));
-    final envelope = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    final envelope =
+        jsonDecode(await file.readAsString()) as Map<String, dynamic>;
     expect(envelope['format'], 'bnpb-sync-encrypted-v1');
     expect(await file.readAsString(), isNot(contains('John')));
 

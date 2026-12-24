@@ -382,19 +382,22 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
             '"Meal",2026-12-16 14:00:00,2026-12-16 14:30:00,"$comment",'
             '"E","Contact",0:30:0,30\n';
         expect(
-          TimeTrackerParser.parseCsv(csv(ambiguous[0]), contacts: ambiguousPeople)
+          TimeTrackerParser.parseCsv(csv(ambiguous[0]),
+                  contacts: ambiguousPeople)
               .first
               .matchedContactIds,
           isEmpty,
         );
         expect(
-          TimeTrackerParser.parseCsv(csv(ambiguous[1]), contacts: ambiguousPeople)
+          TimeTrackerParser.parseCsv(csv(ambiguous[1]),
+                  contacts: ambiguousPeople)
               .first
               .matchedContactIds,
           isEmpty,
         );
         expect(
-          TimeTrackerParser.parseCsv(csv(ambiguous[2]), contacts: ambiguousPeople)
+          TimeTrackerParser.parseCsv(csv(ambiguous[2]),
+                  contacts: ambiguousPeople)
               .first
               .matchedContactIds,
           ['b'],

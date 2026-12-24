@@ -6,7 +6,6 @@ import '../main.dart' show CrispColorScheme;
 import '../models/contact.dart';
 import '../models/contact_stage.dart';
 import '../models/interaction.dart';
-import '../models/relationship.dart';
 import '../services/backup_service.dart';
 import '../services/contact_service.dart';
 import '../services/contact_stage_service.dart';
@@ -16,7 +15,6 @@ import '../widgets/contact_avatar.dart';
 import '../widgets/crisp_toast.dart';
 import '../widgets/log_interaction_sheet.dart';
 import '../widgets/people_card.dart';
-import '../widgets/relationship_dialog.dart';
 import '../widgets/hide_on_scroll_scaffold.dart';
 
 // Optimization: Cached DateFormats to avoid expensive parsing during scroll/build loops.
@@ -113,8 +111,6 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
   Map<String, Contact> _contactLookup = {};
   List<String> _locationSuggestions = [];
   bool _isLoadingReferenceData = false;
-  List<Relationship> _relationships = [];
-  bool _isLoadingRelationships = false;
 
   @override
   void initState() {
@@ -136,7 +132,7 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
     // but decide how long to keep it.
 
     if (service.hasCachedInteractions(widget.contact.id)) {
-      // Cache Hit: Short delay to mask secondary loads (like relationships)
+      // Cache Hit: Short delay to mask secondary loads (like reference data)
       // and provide a smooth "pop" transition.
       _performInitialLoad(minDelay: const Duration(milliseconds: 300));
     } else {
@@ -147,7 +143,7 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
 
   Future<void> _performInitialLoad({required Duration minDelay}) async {
     // Ensure both data fetching AND the minimum delay complete.
-    // We include _loadReferenceData here to ensure relationships are ready
+    // We include _loadReferenceData here to ensure reference data is ready
     // before the skeleton lifts, avoiding the secondary spinner.
     try {
       await Future.wait([
@@ -223,18 +219,15 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
   Future<void> _loadReferenceData() async {
     setState(() {
       _isLoadingReferenceData = true;
-      _isLoadingRelationships = true;
     });
 
     final dbHelper = widget._dbHelper;
     final results = await Future.wait([
       dbHelper.getContacts(),
-      dbHelper.getRelationshipsForContact(widget.contact.id),
       dbHelper.getDistinctLocations(),
     ]);
     final contacts = results[0] as List<Contact>;
-    final relationships = results[1] as List<Relationship>;
-    final locations = results[2] as List<String>;
+    final locations = results[1] as List<String>;
 
     setState(() {
       _contactLookup = {for (final contact in contacts) contact.id: contact};
@@ -246,8 +239,6 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
             );
       _locationSuggestions = locations;
       _isLoadingReferenceData = false;
-      _relationships = relationships;
-      _isLoadingRelationships = false;
     });
   }
 
@@ -482,230 +473,6 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
     }
   }
 
-  Future<void> _refreshRelationships() async {
-    setState(() {
-      _isLoadingRelationships = true;
-    });
-    final relationships = await widget._dbHelper.getRelationshipsForContact(
-      widget.contact.id,
-    );
-    setState(() {
-      _relationships = relationships;
-      _isLoadingRelationships = false;
-    });
-  }
-
-  void _showRelationshipDialog({Relationship? relationship}) {
-    final isEditing = relationship != null;
-    if (isEditing && relationship.sourceContactId != widget.contact.id) {
-      CrispToast.show(
-        context,
-        'Edit this connection from the contact who created it.',
-      );
-      return;
-    }
-
-    if (_availableContacts.isEmpty && !isEditing) {
-      CrispToast.show(
-        context,
-        'Add another contact first to create a relationship.',
-      );
-      return;
-    }
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return RelationshipDialog(
-          currentContact: widget.contact,
-          availableContacts: _availableContacts,
-          relationship: relationship,
-          onSave: (relationshipToSave) async {
-            await widget._dbHelper.upsertRelationship(relationshipToSave);
-            await _refreshRelationships();
-            if (context.mounted) Navigator.pop(context);
-          },
-        );
-      },
-    );
-  }
-
-  void _confirmDeleteRelationship(Relationship relationship) {
-    if (relationship.id == null) {
-      return;
-    }
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Remove Relationship'),
-          content: Text(
-            'Remove the "${relationship.type}" connection with ${_displayNameForContactId(relationship.targetContactId)}?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                await widget._dbHelper.deleteRelationship(relationship.id!);
-                await _refreshRelationships();
-                if (!context.mounted) return;
-                Navigator.pop(context);
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(context).colorScheme.error,
-                foregroundColor: Theme.of(context).colorScheme.onError,
-              ),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  String _displayNameForContactId(String contactId) {
-    final contact = _contactLookup[contactId];
-    if (contact == null) {
-      return 'Unknown contact';
-    }
-    final fullName = contact.fullName;
-    if (fullName.isNotEmpty) {
-      return fullName;
-    }
-    final nickname = contact.nickname ?? '';
-    return nickname.isNotEmpty ? nickname : 'Unknown contact';
-  }
-
-  Widget _buildRelationshipCard() {
-    final outgoing = _relationships
-        .where(
-          (relationship) => relationship.sourceContactId == widget.contact.id,
-        )
-        .toList();
-    final incoming = _relationships
-        .where(
-          (relationship) => relationship.targetContactId == widget.contact.id,
-        )
-        .toList();
-
-    return _buildCard(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Text(
-                'Relationships',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            TextButton.icon(
-              onPressed: _showRelationshipDialog,
-              icon: const Icon(Icons.add),
-              label: const Text('Add'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (_isLoadingRelationships)
-          const Center(child: CircularProgressIndicator())
-        else if (outgoing.isEmpty && incoming.isEmpty)
-          const Text('No relationships recorded yet.')
-        else ...[
-          if (outgoing.isNotEmpty) ...[
-            Text(
-              'Connections from this contact',
-              style: Theme.of(context).textTheme.labelLarge,
-            ),
-            const SizedBox(height: 8),
-            ...outgoing.map(
-              (relationship) =>
-                  _buildRelationshipTile(relationship, isOutgoing: true),
-            ),
-          ],
-          if (incoming.isNotEmpty) ...[
-            if (outgoing.isNotEmpty) const Divider(height: 24),
-            Text(
-              'Connections to this contact',
-              style: Theme.of(context).textTheme.labelLarge,
-            ),
-            const SizedBox(height: 8),
-            ...incoming.map(
-              (relationship) =>
-                  _buildRelationshipTile(relationship, isOutgoing: false),
-            ),
-          ],
-        ],
-      ],
-    );
-  }
-
-  Widget _buildRelationshipTile(
-    Relationship relationship, {
-    required bool isOutgoing,
-  }) {
-    final otherContactId = isOutgoing
-        ? relationship.targetContactId
-        : relationship.sourceContactId;
-    final otherName = _displayNameForContactId(otherContactId);
-    final notes = relationship.notes;
-    final subtitleChildren = <Widget>[
-      Text('Type: ${relationship.type}'),
-      if (notes != null && notes.isNotEmpty)
-        Padding(padding: const EdgeInsets.only(top: 4), child: Text(notes)),
-      if (!isOutgoing)
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            'Managed from $otherName',
-            style: const TextStyle(fontStyle: FontStyle.italic),
-          ),
-        ),
-    ];
-
-    final otherContact = _contactLookup[otherContactId];
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: otherContact != null
-          ? ContactAvatar(contact: otherContact, radius: 18)
-          : CircleAvatar(
-              radius: 18,
-              child: Text(
-                otherName.isNotEmpty ? otherName[0].toUpperCase() : '?',
-              ),
-            ),
-      title: Text(otherName),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: subtitleChildren,
-      ),
-      trailing: isOutgoing
-          ? Wrap(
-              spacing: 4,
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined),
-                  tooltip: 'Edit relationship',
-                  onPressed: () =>
-                      _showRelationshipDialog(relationship: relationship),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline),
-                  tooltip: 'Remove relationship',
-                  onPressed: () => _confirmDeleteRelationship(relationship),
-                ),
-              ],
-            )
-          : null,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final previewContact = _buildContactFromState();
@@ -754,8 +521,6 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
                         ...detailSections,
                         if (detailSections.isNotEmpty)
                           const SizedBox(height: 16),
-                        _buildRelationshipCard(),
-                        const SizedBox(height: 16),
                       ]),
                     ),
                   ),

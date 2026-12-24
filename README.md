@@ -17,9 +17,8 @@ while offering analytics and export tooling.
   encrypted archives require a user-supplied passphrase.
 - A “Securely purge all data” action overwrites and deletes the encrypted
   database, clears backups, removes credentials, and cancels notifications.
-- BNPB contains no in-app AI. Recurring routine detection, follow-up
-  recommendations, and scripture-reference parsing are deterministic
-  on-device rules, not model inference. An optional local MCP server
+- BNPB contains no in-app AI. Quick-log parsing and similar helpers are
+  deterministic on-device rules, not model inference. An optional local MCP server
   (macOS) lets a user-chosen external MCP client read the Tempo review
   queue, stage drafts, and add or edit contacts (never email, phone or notes); the app can guarantee the local transport only, not what that
   client does with the response.

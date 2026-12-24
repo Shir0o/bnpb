@@ -46,9 +46,8 @@ runtime, the Gemini/Claude/Hugging Face cloud clients, embeddings +
 semantic search, auto-tagging, LLM follow-up suggestions, and the AI
 scripture-ref fallback). What remains is deterministic:
 
-- Recurring pattern detection, follow-up recommendations, and regex
-  scripture parsing (`lib/services/recurring_log_pattern_service.dart`,
-  `lib/services/scripture/`) run entirely on-device with plain rules.
+- Interaction quick-log parsing (`lib/services/interaction_nlp_parser.dart`)
+  runs entirely on-device with plain rules.
 - `lib/services/ai_removal_cleanup.dart` performs a one-time, best-effort
   sweep on upgrade of provider keys, `ai.*` preferences, downloaded model
   files, and the `semantic_vectors.db` index left by the removed

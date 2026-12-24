@@ -41,7 +41,6 @@ void main() {
     'Automatic CSV import',
     'drive.readonly',
     'Deterministic features',
-    'scripture-reference parsing',
     'plain rules and regular expressions',
     'language model',
     'embeddings',

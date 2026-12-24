@@ -67,15 +67,4 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.containsKey('review.stageSuggestions.dismissed'), isFalse);
   });
-
-  test('analytics insight store round-trips dismissed ids', () async {
-    final db = MockDBHelper();
-    DBHelper.overrideForTest(db);
-    const store = AnalyticsInsightStore();
-
-    await store.saveDismissed({'insight-1', 'insight-2'});
-
-    expect(await store.loadDismissed(), {'insight-1', 'insight-2'});
-    expect(db.appState.containsKey(AnalyticsInsightStore.key), isTrue);
-  });
 }

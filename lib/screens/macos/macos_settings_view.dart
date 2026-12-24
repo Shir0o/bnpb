@@ -20,7 +20,6 @@ import '../../models/notification_preference.dart';
 import '../../repositories/notification_preferences_repository.dart';
 import '../../content/privacy_policy.dart';
 import '../../services/backup_service.dart';
-import '../../services/contact_service.dart';
 import '../../services/google_drive_service.dart';
 import '../../services/import_duplicate_detector.dart';
 import '../../services/import_service.dart';
@@ -135,7 +134,6 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
 
   // Data
   bool _isPurging = false;
-  bool _isDeduping = false;
 
   @override
   void initState() {
@@ -849,21 +847,6 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
               onTap: _importData,
               trailing: Icon(Icons.chevron_right, color: colorScheme.outline),
             ),
-            _cardDivider(colorScheme),
-            _row(
-              colorScheme,
-              icon: Icons.cleaning_services_outlined,
-              title: 'De-duplicate interactions',
-              subtitle: 'Find and merge duplicate interaction entries',
-              onTap: _isDeduping ? null : _confirmDeDuplicate,
-              trailing: _isDeduping
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Icon(Icons.chevron_right, color: colorScheme.outline),
-            ),
           ],
         ),
         const SizedBox(height: 24),
@@ -901,80 +884,6 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
         ),
       ],
     );
-  }
-
-  Future<void> _confirmDeDuplicate() async {
-    setState(() => _isDeduping = true);
-    try {
-      final duplicates = await _dbHelper.findDuplicateInteractions();
-      if (!mounted) return;
-      if (duplicates.isEmpty) {
-        CrispToast.show(context, 'No duplicate interactions found.');
-        return;
-      }
-      final totalDuplicatesCount = duplicates.fold<int>(
-        0,
-        (sum, g) => sum + g.duplicates.length,
-      );
-
-      final confirmed = await showMacModal<bool>(
-        context,
-        width: 420,
-        builder: (context) => Padding(
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Merge duplicate interactions?',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Found ${duplicates.length} duplicate groups containing '
-                '$totalDuplicatesCount entries to merge. This cannot be undone.',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  color: Theme.of(context).colorScheme.secondaryText,
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: const Text('Cancel'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('De-duplicate'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      );
-
-      if (confirmed == true) {
-        final mergedCount = await _dbHelper.deDuplicateInteractions();
-        ContactService().notifyContactsChanged();
-        if (!mounted) return;
-        CrispToast.show(
-          context,
-          mergedCount > 0
-              ? 'Successfully merged $mergedCount duplicate interactions.'
-              : 'No duplicate interactions found.',
-        );
-      }
-    } catch (e) {
-      if (mounted) CrispToast.show(context, 'Failed to de-duplicate: $e');
-    } finally {
-      if (mounted) setState(() => _isDeduping = false);
-    }
   }
 
   Future<void> _confirmSecurePurge() async {

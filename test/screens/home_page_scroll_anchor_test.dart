@@ -112,8 +112,11 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: HomePage()));
       await tester.pumpAndSettle();
 
-      // Verify location group New York and contact name are rendered
+      // Verify location group New York renders, then open it to show the
+      // contact.
       expect(find.text('New York'), findsOneWidget);
+      await tester.tap(find.text('New York'));
+      await tester.pumpAndSettle();
       expect(find.text('Anchor Contact'), findsOneWidget);
 
       // Tap on contact card to navigate

@@ -17,12 +17,10 @@ import 'package:bnpb/models/interaction.dart';
 import 'package:bnpb/models/notification_preference.dart';
 import 'package:bnpb/models/prayer_request.dart';
 import 'package:bnpb/models/relationship.dart';
-import 'package:bnpb/screens/add_family_page.dart';
 import 'package:bnpb/screens/analytics_page.dart';
 import 'package:bnpb/screens/contact_details_page.dart';
 import 'package:bnpb/screens/home_page.dart';
 import 'package:bnpb/screens/notification_settings_page.dart';
-import 'package:bnpb/screens/recurring_routines_page.dart';
 import 'package:bnpb/screens/settings_page.dart';
 import 'package:bnpb/services/google_drive_service.dart';
 import 'package:bnpb/services/reminder_service.dart';
@@ -548,27 +546,6 @@ void main() {
       await checkpoint('contact details after delete dialog');
       expect(find.text('Delete Contact'), findsNothing);
 
-      final detailsScrollable = find
-          .descendant(
-            of: find.byType(ContactDetailsPage),
-            matching: find.byType(Scrollable),
-          )
-          .first;
-      final relationshipAdd = find.widgetWithText(TextButton, 'Add');
-      await tester.scrollUntilVisible(
-        relationshipAdd,
-        150,
-        scrollable: detailsScrollable,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(relationshipAdd.first);
-      await checkpoint('relationship dialog');
-      expect(find.text('Connected contact'), findsOneWidget);
-
-      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-      await checkpoint('contact details after relationship dialog');
-      expect(find.text('Connected contact'), findsNothing);
-
       await tester.tap(find.text('Log Interaction'));
       await checkpoint('log interaction sheet');
       expect(find.byType(LogInteractionSheet), findsOneWidget);
@@ -585,21 +562,6 @@ void main() {
       // Analytics tab: period review screen and its period chips.
       // ---------------------------------------------------------------
       await tapTab(Icons.insights_outlined, 'analytics tab');
-
-      if (size == const Size(320, 568) && textScale == 1.6) {
-        // Both headline metric tiles must match height when a label wraps.
-        final metricTiles = find.byWidgetPredicate(
-          (widget) => widget.runtimeType.toString() == '_MetricTile',
-        );
-        expect(metricTiles, findsNWidgets(2));
-        final firstHeight = tester.getSize(metricTiles.at(0)).height;
-        final secondHeight = tester.getSize(metricTiles.at(1)).height;
-        expect(
-          secondHeight,
-          firstHeight,
-          reason: 'Headline metric tiles must have equal height',
-        );
-      }
 
       final analyticsScrollable = find
           .descendant(
@@ -624,7 +586,7 @@ void main() {
       await checkpoint('analytics after review');
 
       // ---------------------------------------------------------------
-      // Add contact (the + on Home): the form and the Add Family screen.
+      // Add contact (the + on Home): the form.
       // ---------------------------------------------------------------
       await tapTab(Icons.home_outlined, 'home before add contact');
       // Home hides its header after scrolling down; a short scroll up shows
@@ -645,35 +607,12 @@ void main() {
       await tester.tap(find.text('Save'));
       await checkpoint('add contact validation');
 
-      await tester.tap(find.byTooltip('Add family'));
-      await checkpoint('add family page');
-      expect(find.text('Add Family'), findsOneWidget);
-
-      await tester.ensureVisible(find.text('Add member'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Add member'));
-      await tester.pumpAndSettle();
-      // Return to the top so the newly enabled remove buttons are not clipped
-      // by the app bar (a clipped hit area would read as a smaller target).
-      final addFamilyScrollable = find
-          .descendant(
-            of: find.byType(AddFamilyPage),
-            matching: find.byType(Scrollable),
-          )
-          .first;
-      await tester.drag(addFamilyScrollable, const Offset(0, 600));
-      await tester.pumpAndSettle();
-      await checkpoint('add family member added');
-
-      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
-      await checkpoint('add contact after add family');
-
       await tester.pageBack();
       await checkpoint('home after add contact');
 
       // ---------------------------------------------------------------
       // Settings tab: reminder defaults, notification overrides, security,
-      // data tools, routines, and the privacy policy.
+      // data tools, and the privacy policy.
       // ---------------------------------------------------------------
       await tapTab(Icons.settings_outlined, 'settings tab');
 
@@ -709,12 +648,6 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await checkpoint('settings after purge dialog');
       expect(find.text('Purge All Data?'), findsNothing);
-
-      await tapSettingsItem('Recurring logs', 'recurring routines');
-      expect(find.byType(RecurringRoutinesPage), findsOneWidget);
-
-      await tester.pageBack();
-      await checkpoint('settings after recurring routines');
 
       await tapSettingsItem('Privacy policy', 'privacy policy');
       expect(find.text('Privacy & usage'), findsOneWidget);

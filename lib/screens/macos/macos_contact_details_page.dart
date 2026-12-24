@@ -14,7 +14,6 @@ import '../../services/backup_service.dart';
 import '../../services/reminder_coordinator.dart';
 import 'contact_view_helpers.dart';
 import '../../widgets/crisp_toast.dart';
-import '../../widgets/relationship_dialog.dart';
 
 class MacOSContactDetailsPage extends StatefulWidget {
   final Contact? contact;
@@ -44,7 +43,6 @@ class _MacOSContactDetailsPageState extends State<MacOSContactDetailsPage> {
 
   // State
   List<Relationship> _relationships = [];
-  Map<String, String> _relatedContactNames = {};
   List<Interaction> _interactions = [];
   bool _isSaving = false;
 
@@ -82,19 +80,9 @@ class _MacOSContactDetailsPageState extends State<MacOSContactDetailsPage> {
       final relationships = await dbHelper.getRelationshipsForContact(
         widget.contact!.id,
       );
-      final relatedNames = <String, String>{};
-      for (final rel in relationships) {
-        final isOutgoing = rel.sourceContactId == widget.contact!.id;
-        final otherId = isOutgoing ? rel.targetContactId : rel.sourceContactId;
-        if (!relatedNames.containsKey(otherId)) {
-          final c = await dbHelper.getContactById(otherId);
-          relatedNames[otherId] = c?.displayName ?? 'Unknown Contact';
-        }
-      }
       if (mounted) {
         setState(() {
           _relationships = relationships;
-          _relatedContactNames = relatedNames;
         });
       }
     } catch (e) {
@@ -150,8 +138,9 @@ class _MacOSContactDetailsPageState extends State<MacOSContactDetailsPage> {
         firstMeetingNotes: widget.contact?.firstMeetingNotes,
         interactions:
             _interactions, // Interactions are not edited here directly
-        relationships:
-            _relationships, // Relationships might need saving separately or via Contact update
+        // Saved relationship links are kept as-is; they are no longer
+        // edited in the app but stay in sync and JSON exports.
+        relationships: _relationships,
         prayerRequests: widget.contact?.prayerRequests ?? [],
         updatedAt: DateTime.now(),
       );
@@ -243,44 +232,6 @@ class _MacOSContactDetailsPageState extends State<MacOSContactDetailsPage> {
         if (mounted) setState(() => _isSaving = false);
       }
     }
-  }
-
-  void _addRelationship() async {
-    // We need to save the contact first if it's new, or handle ID generation.
-    // If it's a new contact, we can't easily add relationships without an ID.
-    // For now, let's require saving first or generate ID upfront.
-    // We generated ID upfront in _saveContact logic, but here we might need it.
-
-    if (widget.contact == null) {
-      CrispToast.show(context, 'Please save the contact first.');
-      return;
-    }
-
-    final dbHelper = DBHelper();
-    final contacts = await dbHelper.getContacts();
-    final availableContacts =
-        contacts.where((c) => c.id != widget.contact!.id).toList();
-
-    if (!mounted) return;
-
-    await showDialog(
-      context: context,
-      builder: (context) => RelationshipDialog(
-        currentContact: widget.contact!,
-        availableContacts: availableContacts,
-        onSave: (relationship) async {
-          await dbHelper.upsertRelationship(relationship);
-          _loadReferenceData(); // Refresh list
-          if (context.mounted) Navigator.pop(context);
-        },
-      ),
-    );
-  }
-
-  Future<void> _deleteRelationship(Relationship relationship) async {
-    if (relationship.id == null) return;
-    await DBHelper().deleteRelationship(relationship.id!);
-    _loadReferenceData();
   }
 
   @override
@@ -510,7 +461,6 @@ class _MacOSContactDetailsPageState extends State<MacOSContactDetailsPage> {
   }
 
   Widget _buildContactInfoSection() {
-    final colorScheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -531,147 +481,7 @@ class _MacOSContactDetailsPageState extends State<MacOSContactDetailsPage> {
           _phoneController,
           inputType: TextInputType.phone,
         ),
-        const SizedBox(height: 20),
-        // Relationships
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 100, // Fixed label width matching others
-              child: Padding(
-                padding: const EdgeInsets.only(top: 8.0, right: 12.0),
-                child: Text(
-                  'Relationships',
-                  textAlign: TextAlign.right,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_relationships.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8.0),
-                      child: Text(
-                        'No relationships added',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13,
-                          color: colorScheme.secondaryText,
-                        ),
-                      ),
-                    ),
-                  ..._relationships.map((rel) => _buildRelationshipItem(rel)),
-                  const SizedBox(height: 4),
-                  Semantics(
-                    button: true,
-                    label: 'Add relationship',
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      child: TextButton.icon(
-                        onPressed: _addRelationship,
-                        icon: Icon(
-                          Icons.add_circle,
-                          size: 16,
-                          color: colorScheme.primary,
-                        ),
-                        label: Text(
-                          'add relationship',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: colorScheme.primary,
-                          ),
-                        ),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 10,
-                          ),
-                          minimumSize: const Size(44, 44),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
       ],
-    );
-  }
-
-  Widget _buildRelationshipItem(Relationship rel) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isOutgoing = rel.sourceContactId == widget.contact?.id;
-    final otherId = isOutgoing ? rel.targetContactId : rel.sourceContactId;
-    final otherName = _relatedContactNames[otherId] ?? 'Unknown Contact';
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8.0),
-      child: Row(
-        children: [
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 8,
-                vertical: 6,
-              ),
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerLowest,
-                border: Border.all(color: colorScheme.outlineVariant),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: RichText(
-                text: TextSpan(
-                  style: GoogleFonts.plusJakartaSans(fontSize: 13),
-                  children: [
-                    TextSpan(
-                      text: '${rel.type}: ',
-                      style: TextStyle(color: colorScheme.onSurfaceVariant),
-                    ),
-                    TextSpan(
-                      text: otherName,
-                      style: TextStyle(
-                        color: colorScheme.primary,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Semantics(
-            button: true,
-            label: 'Remove relationship with $otherName',
-            child: SizedBox(
-              width: 44,
-              height: 44,
-              child: IconButton(
-                icon: Icon(
-                  Icons.remove_circle,
-                  size: 18,
-                  color: colorScheme.outline,
-                ),
-                mouseCursor: SystemMouseCursors.click,
-                hoverColor: Colors.transparent,
-                highlightColor: Colors.transparent,
-                padding: EdgeInsets.zero,
-                onPressed: () => _deleteRelationship(rel),
-                tooltip: 'Remove relationship',
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 

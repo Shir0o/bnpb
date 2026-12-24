@@ -284,42 +284,25 @@ void main() {
       await settle(tester);
     }
 
-    Future<void> startReview(WidgetTester tester) async {
-      await tester.tap(find.byTooltip('More options'));
-      await settle(tester);
-      await tester.tap(find.text('Name-only contacts'));
-      await settle(tester);
-    }
-
-    testWidgets('the review lists and selects only name-only contacts', (
-      tester,
-    ) async {
-      await openHome(tester);
-      await startReview(tester);
-
-      expect(find.text('2 selected'), findsOneWidget);
-      expect(card('plain1'), findsOneWidget);
-      expect(card('plain2'), findsOneWidget);
-      expect(card('noted'), findsNothing);
-
-      // Select All stays within the review.
-      await tester.tap(find.byTooltip('Select All'));
-      await settle(tester);
-      expect(find.text('2 selected'), findsOneWidget);
-
-      // Closing brings the full list back with nothing selected.
-      await tester.tap(find.byIcon(Icons.close));
-      await settle(tester);
-      expect(find.text('Contacts'), findsOneWidget);
+    /// Opens both location groups and selects [ids] by long-pressing the
+    /// first and tapping the rest.
+    Future<void> select(WidgetTester tester, List<String> ids) async {
       await tester.tap(find.text('Paris').first);
       await settle(tester);
-      expect(card('noted'), findsOneWidget);
-      expect(fakeDbHelper.deletedContacts, isEmpty);
-    });
+      await tester.tap(find.text('Rome').first);
+      await settle(tester);
+      await tester.longPress(card(ids.first));
+      await settle(tester);
+      for (final id in ids.skip(1)) {
+        await tester.tap(card(id));
+        await settle(tester);
+      }
+    }
 
     testWidgets('nothing is deleted without confirming', (tester) async {
       await openHome(tester);
-      await startReview(tester);
+      await select(tester, ['plain1', 'plain2']);
+      expect(find.text('2 selected'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Delete selected'));
       await settle(tester);
@@ -337,11 +320,7 @@ void main() {
       tester,
     ) async {
       await openHome(tester);
-      await startReview(tester);
-
-      // Untick one to keep it.
-      await tester.tap(card('plain2'));
-      await settle(tester);
+      await select(tester, ['plain1']);
       await tester.tap(find.byTooltip('Delete selected'));
       await settle(tester);
       await tester.tap(find.text('Delete 1'));

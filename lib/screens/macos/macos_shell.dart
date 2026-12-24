@@ -6,10 +6,8 @@ import 'package:flutter/services.dart';
 import '../../db/db_helper.dart';
 import '../../main.dart';
 import '../../models/prayer_request.dart';
-import '../../services/follow_up_recommendation_service.dart';
 import '../../services/sync_service.dart';
 import '../../services/mcp/local_mcp_coordinator.dart';
-import '../../widgets/contact_avatar.dart';
 import '../../widgets/crisp_switch.dart';
 import '../../widgets/crisp_toast.dart';
 import 'macos_add_view.dart';
@@ -40,7 +38,6 @@ class _MacOSShellState extends State<MacOSShell> {
   );
 
   int _needsPrayerCount = 0;
-  List<FollowUpRecommendation> _followUps = [];
   StreamSubscription<void>? _syncSubscription;
   late final AppLifecycleListener _lifecycleListener;
 
@@ -78,12 +75,9 @@ class _MacOSShellState extends State<MacOSShell> {
   Future<void> _loadSidebarData() async {
     try {
       final counts = await _dbHelper.getPrayerRequestCounts();
-      final recommendations =
-          await FollowUpRecommendationService().getRecommendations();
       if (!mounted) return;
       setState(() {
         _needsPrayerCount = counts[PrayerRequestStatus.pending] ?? 0;
-        _followUps = recommendations.take(3).toList();
       });
     } catch (e) {
       debugPrint('Error loading macOS sidebar data: $e');
@@ -277,7 +271,6 @@ class _MacOSShellState extends State<MacOSShell> {
           ),
           _navItem(colorScheme, 4, Icons.settings_outlined, 'Settings'),
           const Spacer(),
-          if (_followUps.isNotEmpty) _buildFollowUpCard(colorScheme),
           _buildThemeToggle(colorScheme),
         ],
       ),
@@ -370,84 +363,6 @@ class _MacOSShellState extends State<MacOSShell> {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildFollowUpCard(ColorScheme colorScheme) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      decoration: BoxDecoration(
-        color: colorScheme.aiCardBg,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.auto_awesome,
-                size: 15,
-                color: colorScheme.primary,
-              ),
-              const SizedBox(width: 7),
-              const Text(
-                'Follow-ups',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13.5,
-                  color: Colors.white,
-                ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: colorScheme.dangerTint,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  '${_followUps.length}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: colorScheme.error,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ..._followUps.map(
-            (f) => InkWell(
-              onTap: () => _selectSection(0),
-              borderRadius: BorderRadius.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Row(
-                  children: [
-                    ContactAvatar(contact: f.contact, radius: 14),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Text(
-                        f.contact.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: colorScheme.onSurface,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
