@@ -543,16 +543,22 @@ void main() {
       );
       await tester.tap(deleteContact);
       await checkpoint('delete contact dialog');
-      expect(find.text('Delete Contact'), findsOneWidget);
+      expect(find.text('Delete contact'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await checkpoint('contact details after delete dialog');
-      expect(find.text('Delete Contact'), findsNothing);
+      expect(find.text('Delete contact'), findsNothing);
 
-      await tester.tap(find.text('Log Interaction'));
+      await tester.tap(find.text('Log interaction'));
       await checkpoint('log interaction sheet');
       expect(find.byType(LogInteractionSheet), findsOneWidget);
-      expect(find.text('Log interaction'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(LogInteractionSheet),
+          matching: find.text('Log interaction'),
+        ),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byIcon(Icons.close));
       await checkpoint('contact details after log sheet');

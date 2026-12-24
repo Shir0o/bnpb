@@ -14,18 +14,19 @@ import '../widgets/contact_details_skeleton.dart';
 import '../widgets/contact_avatar.dart';
 import '../widgets/crisp_toast.dart';
 import '../widgets/log_interaction_sheet.dart';
-import '../widgets/people_card.dart';
 import '../widgets/hide_on_scroll_scaffold.dart';
 
 // Optimization: Cached DateFormats to avoid expensive parsing during scroll/build loops.
 final _cardDateFormatter = DateFormat.yMMMd().add_jm();
 final _cardFollowUpFormatter = DateFormat.MMMd().add_jm();
+final _tileDateFormatter = DateFormat.MMMd();
+final _tilePastYearFormatter = DateFormat.yMMMd();
 
 const Map<String, String> _mediumLabels = {
   'in_person': 'In-person',
   'call': 'Call',
   'message': 'Message',
-  'online': 'Online Meeting',
+  'online': 'Online meeting',
   'other': 'Other',
 };
 
@@ -355,7 +356,7 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
       context: pageContext,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Delete Contact'),
+          title: const Text('Delete contact'),
           content: const Text('Are you sure you want to delete this contact?'),
           actions: [
             TextButton(
@@ -388,7 +389,7 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: const Text('Delete Interaction'),
+          title: const Text('Delete interaction'),
           content: const Text(
             'Are you sure you want to delete this interaction? This cannot be undone.',
           ),
@@ -476,7 +477,6 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
   @override
   Widget build(BuildContext context) {
     final previewContact = _buildContactFromState();
-    final displayName = previewContact.fullName;
 
     final detailSections = _isEditing
         ? _buildEditingSections()
@@ -484,7 +484,6 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
 
     return HideOnScrollScaffold(
       appBar: AppBar(
-        title: Text(displayName.isEmpty ? 'Contact Details' : displayName),
         actions: [
           if (_isEditing)
             IconButton(
@@ -499,6 +498,8 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
           ),
           IconButton(
             icon: const Icon(Icons.delete_outline),
+            color: Theme.of(context).colorScheme.error,
+            tooltip: 'Delete contact',
             onPressed: _confirmDelete,
           ),
         ],
@@ -512,40 +513,138 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
             : CustomScrollView(
                 key: const ValueKey('content'),
                 slivers: [
+                  SliverToBoxAdapter(child: _buildHeader(previewContact)),
                   SliverPadding(
-                    padding: const EdgeInsets.all(16.0),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
                     sliver: SliverList(
                       delegate: SliverChildListDelegate([
-                        PeopleCard(contact: previewContact),
-                        const SizedBox(height: 16),
                         ...detailSections,
                         if (detailSections.isNotEmpty)
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 12),
                       ]),
                     ),
                   ),
                   ..._buildInteractionsSlivers(),
-                  const SliverToBoxAdapter(child: SizedBox(height: 80)),
+                  const SliverToBoxAdapter(child: SizedBox(height: 92)),
                 ],
               ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _showQuickAddInteractionSheet,
-        icon: const Icon(Icons.add),
-        label: const Text('Log Interaction'),
+      floatingActionButton: SizedBox(
+        height: 52,
+        child: FloatingActionButton.extended(
+          onPressed: _showQuickAddInteractionSheet,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          icon: const Icon(Icons.add),
+          label: const Text(
+            'Log interaction',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(Contact contact) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final name = contact.fullName.isNotEmpty
+        ? contact.fullName
+        : (contact.nickname ?? 'Unnamed contact');
+    final nickname = contact.nickname;
+    final location = contact.location;
+    final hasLocation = location != null && location.isNotEmpty;
+    final stage = (_stageOverride ?? contact.resolvedStage).label;
+    final detailStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontSize: 13.5,
+      fontWeight: FontWeight.w600,
+      color: colorScheme.secondaryText,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+      child: Row(
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: colorScheme.primary,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            // The initials repeat the name beside them and stay inside the
+            // fixed square at large text sizes.
+            child: ExcludeSemantics(
+              child: Text(
+                contact.initials,
+                textScaler: TextScaler.noScaling,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontSize: 23,
+                  fontWeight: FontWeight.w700,
+                  color: colorScheme.onPrimary,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontSize: 24,
+                    height: 30 / 24,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+                if (nickname != null &&
+                    nickname.isNotEmpty &&
+                    nickname.toLowerCase() != name.toLowerCase())
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text('Goes by $nickname', style: detailStyle),
+                  ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    if (hasLocation) ...[
+                      Icon(
+                        Icons.location_on_outlined,
+                        size: 15,
+                        color: colorScheme.secondaryText,
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    Expanded(
+                      child: Text(
+                        hasLocation ? '$location · $stage' : stage,
+                        style: detailStyle,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
   List<Widget> _buildInteractionsSlivers() {
     final theme = Theme.of(context);
-    final title = Text('Interactions', style: theme.textTheme.titleMedium);
+    final title = _buildCardHeading('Interactions');
 
     // If loading or empty, just show the header card with appropriate content
     if (_isLoadingInteractions) {
       return [
         SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           sliver: SliverToBoxAdapter(
             child: _buildCard(
               children: [
@@ -564,10 +663,11 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
       ];
     }
 
-    final header = SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      sliver: SliverToBoxAdapter(
-        child: _buildCard(
+    final header = SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             title,
             const SizedBox(height: 12),
@@ -582,7 +682,6 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
                         onPressed: () => _interactionSearchController.clear(),
                       )
                     : null,
-                border: const OutlineInputBorder(),
               ),
             ),
             if (_filteredInteractionsCache.isEmpty) ...[
@@ -590,7 +689,7 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
               Text(
                 'No interactions logged yet. Use the button below to record one.',
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.outline,
+                  color: theme.colorScheme.secondaryText,
                 ),
               ),
             ],
@@ -599,39 +698,67 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
       ),
     );
 
-    if (_filteredInteractionsCache.isEmpty) {
-      return [header];
-    }
-
+    // One card around the header and the lazily built rows.
     return [
-      header,
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        sliver: SliverList(
-          delegate: SliverChildBuilderDelegate((context, index) {
-            final interaction = _filteredInteractionsCache[index];
-            return _buildTimelineTile(
-              interaction: interaction,
-              isFirst: index == 0,
-              isLast: index == _filteredInteractionsCache.length - 1,
-            );
-          }, childCount: _filteredInteractionsCache.length),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        sliver: DecoratedSliver(
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: theme.colorScheme.cardBorder),
+          ),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              header,
+              SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (index > 0)
+                        Divider(
+                          height: 1,
+                          thickness: 1,
+                          indent: 1,
+                          endIndent: 1,
+                          color: theme.colorScheme.hairline,
+                        ),
+                      _buildInteractionTile(_filteredInteractionsCache[index]),
+                    ],
+                  ),
+                  childCount: _filteredInteractionsCache.length,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     ];
   }
 
+  Widget _buildCardHeading(String text) {
+    return Text(
+      text,
+      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+          ),
+    );
+  }
+
   Card _buildCard({required List<Widget> children}) {
-    final theme = Theme.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
     return Card(
+      margin: EdgeInsets.zero,
       elevation: 0,
-      color: theme.colorScheme.surfaceContainerLow,
+      color: colorScheme.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: theme.colorScheme.outlineVariant, width: 0.5),
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: colorScheme.cardBorder),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: children,
@@ -644,7 +771,7 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
     final sections = <Widget>[];
     void addSection(Widget widget) {
       if (sections.isNotEmpty) {
-        sections.add(const SizedBox(height: 16));
+        sections.add(const SizedBox(height: 12));
       }
       sections.add(widget);
     }
@@ -658,7 +785,7 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
     void addSection(Widget? widget) {
       if (widget == null) return;
       if (sections.isNotEmpty) {
-        sections.add(const SizedBox(height: 16));
+        sections.add(const SizedBox(height: 12));
       }
       sections.add(widget);
     }
@@ -672,39 +799,39 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
   Widget _buildEditDetailsCard() {
     return _buildCard(
       children: [
-        _buildTextField(controller: _firstNameController, label: 'First Name'),
+        _buildTextField(controller: _firstNameController, label: 'First name'),
         const SizedBox(height: 16),
         _buildTextField(
           controller: _middleNameController,
-          label: 'Middle Name (Optional)',
+          label: 'Middle name (optional)',
         ),
         const SizedBox(height: 16),
         _buildTextField(
           controller: _lastNameController,
-          label: 'Last Name (Optional)',
+          label: 'Last name (optional)',
         ),
         const SizedBox(height: 16),
         _buildTextField(
           controller: _nicknameController,
-          label: 'Nickname (Optional)',
+          label: 'Nickname (optional)',
         ),
         const SizedBox(height: 16),
         _buildSuggestionField(
           controller: _locationController,
           focusNode: _locationFocusNode,
-          label: 'Location (Optional)',
+          label: 'Location (optional)',
           suggestions: _locationSuggestions,
         ),
         const SizedBox(height: 16),
         _buildTextField(
           controller: _firstMeetingNotesController,
-          label: 'First Meeting Notes (Optional)',
+          label: 'First meeting notes (optional)',
           maxLines: 3,
         ),
         const SizedBox(height: 16),
         _buildTextField(
           controller: _notesController,
-          label: 'Notes (Optional)',
+          label: 'Notes (optional)',
           maxLines: 5,
         ),
       ],
@@ -713,120 +840,105 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
 
   Widget _buildStageSelectorCard(Contact contact) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final current = _stageOverride ?? contact.resolvedStage;
-    final currentIndex = current.index;
+    final labelStyle = theme.textTheme.labelLarge!.copyWith(
+      fontSize: 14,
+      fontWeight: FontWeight.w700,
+    );
 
-    return Card(
-      elevation: 0,
-      color: colorScheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colorScheme.outlineVariant, width: 0.5),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return _buildCard(
+      children: [
+        _buildCardHeading('Stage'),
+        // The chips' 48dp tap areas add 4dp above and below the 40dp fill.
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const spacing = 8.0;
+            // Drop to fewer columns rather than clip or break a label at
+            // large text sizes or on narrow screens.
+            final painter = TextPainter(
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context),
+            );
+            var widest = 0.0;
+            for (final stage in ContactStage.values) {
+              painter.text =
+                  TextSpan(text: stage.shortLabel, style: labelStyle);
+              painter.layout();
+              if (painter.width > widest) widest = painter.width;
+            }
+            painter.dispose();
+
+            var columns = 3;
+            double chipWidth() =>
+                (constraints.maxWidth - spacing * (columns - 1)) / columns;
+            // 10 = the chip's horizontal padding and border.
+            while (columns > 1 && chipWidth() < widest + 10) {
+              columns--;
+            }
+
+            return Wrap(
+              spacing: spacing,
               children: [
-                Text(
-                  'STAGE',
-                  style: TextStyle(
-                    fontSize: 12,
-                    letterSpacing: 1.2,
-                    fontWeight: FontWeight.w700,
-                    color: colorScheme.outline,
-                  ),
-                ),
-                const Spacer(),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    current.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: colorScheme.primary,
+                for (final stage in ContactStage.values)
+                  SizedBox(
+                    width: chipWidth(),
+                    child: _buildStageChip(
+                      stage: stage,
+                      isActive: stage == current,
+                      labelStyle: labelStyle,
+                      onTap: () => _setStage(stage),
                     ),
                   ),
-                ),
               ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8.0,
-              runSpacing: 8.0,
-              children: [
-                for (var i = 0; i < ContactStage.values.length; i++)
-                  _buildStageChip(
-                    index: i,
-                    currentIndex: currentIndex,
-                    onTap: () => _setStage(ContactStage.values[i]),
-                  ),
-              ],
-            ),
-          ],
+            );
+          },
         ),
-      ),
+      ],
     );
   }
 
   Widget _buildStageChip({
-    required int index,
-    required int currentIndex,
+    required ContactStage stage,
+    required bool isActive,
+    required TextStyle labelStyle,
     required VoidCallback onTap,
   }) {
-    final stage = ContactStage.values[index];
     final colorScheme = Theme.of(context).colorScheme;
-    final isActive = index == currentIndex;
-    final isDone = index < currentIndex;
-
-    final bg = isActive
-        ? colorScheme.primary
-        : isDone
-            ? colorScheme.greenTint
-            : colorScheme.surface;
-    final border = isActive
-        ? colorScheme.primary
-        : isDone
-            ? colorScheme.greenTint
-            : colorScheme.cardBorder;
-    final fg = isActive
-        ? colorScheme.onPrimary
-        : isDone
-            ? colorScheme.primary
-            : colorScheme.onSurfaceVariant;
 
     return Semantics(
       button: true,
       selected: isActive,
       label: stage.label,
       child: InkWell(
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(12),
         onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minWidth: 48.0, minHeight: 48.0),
-          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: border),
-          ),
-          child: Center(
-            widthFactor: 1.0,
-            heightFactor: 1.0,
-            child: Text(
-              stage.shortLabel,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12.0,
-                fontWeight: FontWeight.w700,
-                color: fg,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Ink(
+            decoration: BoxDecoration(
+              color: isActive ? colorScheme.primary : colorScheme.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isActive ? colorScheme.primary : colorScheme.cardBorder,
+              ),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                child: Center(
+                  heightFactor: 1.0,
+                  child: Text(
+                    stage.shortLabel,
+                    textAlign: TextAlign.center,
+                    style: labelStyle.copyWith(
+                      color: isActive
+                          ? colorScheme.onPrimary
+                          : colorScheme.onSurface,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -855,7 +967,7 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
     }
     return _buildCard(
       children: [
-        Text('Meeting context', style: Theme.of(context).textTheme.titleMedium),
+        _buildCardHeading('Meeting context'),
         const SizedBox(height: 12),
         _buildDetailLine('First meeting notes', notes),
       ],
@@ -869,7 +981,7 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
     }
     return _buildCard(
       children: [
-        Text('Notes', style: Theme.of(context).textTheme.titleMedium),
+        _buildCardHeading('Notes'),
         const SizedBox(height: 12),
         Text(notes, style: Theme.of(context).textTheme.bodyMedium),
       ],
@@ -983,102 +1095,40 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
     return InputDecoration(labelText: label);
   }
 
-  Widget _buildTimelineTile({
-    required Interaction interaction,
-    required bool isFirst,
-    required bool isLast,
-  }) {
+  Widget _buildInteractionTile(Interaction interaction) {
     final theme = Theme.of(context);
-    final indicatorColor = interaction.markForPrayer
-        ? theme.colorScheme.secondary
-        : theme.colorScheme.primary;
-
-    final onIndicatorColor = interaction.markForPrayer
-        ? theme.colorScheme.onSecondary
-        : theme.colorScheme.onPrimary;
-    final lineColor = theme.colorScheme.outlineVariant;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      // Optimization: Replaced IntrinsicHeight + Row with Stack.
-      // The interaction card (non-positioned child) determines the height of the Stack.
-      // The timeline (CustomPaint) is Positioned to stretch from top to bottom (top: 0, bottom: 0),
-      // avoiding the expensive speculative layout pass of IntrinsicHeight.
-      child: Stack(
-        children: [
-          Positioned(
-            top: 0,
-            bottom: 0,
-            left: 0,
-            width: 48,
-            child: CustomPaint(
-              painter: _TimelinePainter(
-                isFirst: isFirst,
-                isLast: isLast,
-                color: lineColor,
-              ),
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    color: indicatorColor,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: theme.colorScheme.surface,
-                      width: 2,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: indicatorColor.withValues(alpha: 0.28),
-                        blurRadius: 6,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: Icon(
-                    interaction.markForPrayer
-                        ? Icons.volunteer_activism
-                        : Icons.event,
-                    size: 16,
-                    color: onIndicatorColor,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(left: 60), // 48 + 12 spacing
-            child: _buildInteractionCard(interaction),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInteractionCard(Interaction interaction) {
-    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final mediumLabel = _mediumLabels[interaction.medium] ?? interaction.medium;
-    final mediumIcon = mediumIcons[interaction.medium] ?? Icons.forum_outlined;
-
-    final occurredAtLabel = _cardDateFormatter.format(interaction.occurredAt);
+    final occurredAt = interaction.occurredAt;
+    final dateLabel = (occurredAt.year == DateTime.now().year
+            ? _tileDateFormatter
+            : _tilePastYearFormatter)
+        .format(occurredAt);
     final participantBadges = _buildParticipantBadges(interaction);
-    final metadataPills = <Widget>[
-      _buildInfoPill(icon: mediumIcon, label: mediumLabel),
+    final metaStyle = theme.textTheme.bodySmall?.copyWith(
+      fontSize: 12.5,
+      color: colorScheme.secondaryText,
+    );
+    final metadata = <Widget>[
       if (interaction.durationMinutes != null)
-        _buildInfoPill(
-          icon: Icons.timer_outlined,
-          label: '${interaction.durationMinutes} min',
+        _buildMetaItem(
+          Icons.timer_outlined,
+          '${interaction.durationMinutes} min',
+          metaStyle,
         ),
       if (interaction.markForPrayer)
-        _buildInfoPill(icon: Icons.self_improvement, label: 'Prayer focus'),
+        _buildMetaItem(Icons.self_improvement, 'Prayer focus', metaStyle),
+      if (interaction.followUpAt != null)
+        _buildMetaItem(
+          Icons.alarm_outlined,
+          _cardFollowUpFormatter.format(interaction.followUpAt!),
+          metaStyle,
+        ),
     ];
 
     return Material(
-      color: Colors.transparent,
+      type: MaterialType.transparency,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
         onTap: interaction.id != null
             ? () => _openInteractionDetails(interaction)
             : null,
@@ -1086,143 +1136,105 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
         // The ripple is painted on the Material widget, so wrapping the content prevents
         // it from being repainted on every frame of the splash.
         child: RepaintBoundary(
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest.withValues(
-                alpha: 0.4,
-              ),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: theme.colorScheme.outlineVariant),
-            ),
-            child: Column(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(mediumIcon, color: theme.colorScheme.primary),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  occurredAtLabel,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.primary,
-                                  ),
-                                ),
-                              ),
-                              Icon(
-                                interaction.markForPrayer
-                                    ? Icons.self_improvement_outlined
-                                    : Icons.event_note_outlined,
-                                size: 16,
-                                color: interaction.markForPrayer
-                                    ? theme.colorScheme.secondary
-                                    : theme.colorScheme.primary,
-                              ),
-                            ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '$mediumLabel · $dateLabel',
+                        style: metaStyle?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        interaction.summary,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontSize: 14,
+                          height: 20 / 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (participantBadges.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: participantBadges,
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            interaction.summary,
-                            style: theme.textTheme.titleSmall,
+                        ),
+                      if (interaction.location != null &&
+                          interaction.location!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            interaction.location!,
+                            style: metaStyle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      if (interaction.notes != null &&
+                          interaction.notes!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            interaction.notes!,
+                            style: metaStyle,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(height: 4),
-                          if (participantBadges.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: participantBadges,
-                            ),
-                          ],
-                          if (interaction.location != null &&
-                              interaction.location!.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                interaction.location!,
-                                style: theme.textTheme.bodySmall,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          if (interaction.notes != null &&
-                              interaction.notes!.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 2),
-                              child: Text(
-                                interaction.notes!,
-                                style: theme.textTheme.labelSmall,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (_isEditing)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.edit_outlined),
-                            tooltip: 'Edit interaction',
-                            onPressed: () =>
-                                _showEditInteractionSheet(interaction),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline),
-                            tooltip: 'Delete interaction',
-                            onPressed: () =>
-                                _confirmDeleteInteraction(interaction),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-                if (metadataPills.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Wrap(spacing: 8, runSpacing: 8, children: metadataPills),
-                ],
-                if (interaction.followUpAt != null) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.alarm_outlined,
-                        size: 18,
-                        color: theme.colorScheme.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          _cardFollowUpFormatter.format(
-                            interaction.followUpAt!,
-                          ),
-                          style: theme.textTheme.labelSmall,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
+                      if (metadata.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Wrap(
+                            spacing: 12,
+                            runSpacing: 4,
+                            children: metadata,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (_isEditing)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.edit_outlined),
+                        tooltip: 'Edit interaction',
+                        onPressed: () => _showEditInteractionSheet(interaction),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        tooltip: 'Delete interaction',
+                        onPressed: () => _confirmDeleteInteraction(interaction),
                       ),
                     ],
                   ),
-                ],
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildMetaItem(IconData icon, String label, TextStyle? style) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: style?.color),
+        const SizedBox(width: 4),
+        Flexible(child: Text(label, style: style)),
+      ],
     );
   }
 
@@ -1285,55 +1297,6 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
     }
 
     await _refreshInteractions();
-  }
-
-  Widget _buildInfoPill({
-    required IconData icon,
-    required String label,
-    VoidCallback? onTap,
-  }) {
-    final theme = Theme.of(context);
-    final textStyle = theme.textTheme.labelSmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
-
-    final pill = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              style: textStyle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              softWrap: false,
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (onTap == null) {
-      return pill;
-    }
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: pill,
-      ),
-    );
   }
 }
 
@@ -1514,7 +1477,7 @@ class _InteractionDetailPageState extends State<InteractionDetailPage> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: const Text('Delete Interaction'),
+          title: const Text('Delete interaction'),
           content: const Text(
             'Are you sure you want to delete this interaction? This cannot be undone.',
           ),
@@ -1701,49 +1664,5 @@ class _InteractionDetailPageState extends State<InteractionDetailPage> {
         ),
       ),
     );
-  }
-}
-
-class _TimelinePainter extends CustomPainter {
-  final bool isFirst;
-  final bool isLast;
-  final Color color;
-
-  const _TimelinePainter({
-    required this.isFirst,
-    required this.isLast,
-    required this.color,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 2.0
-      ..style = PaintingStyle.stroke;
-
-    final centerX = size.width / 2;
-    // Icon is 24x24 and aligned to top center.
-    // Center of the icon is at y = 12.
-    const iconCenterY = 12.0;
-
-    if (!isFirst) {
-      canvas.drawLine(Offset(centerX, 0), Offset(centerX, iconCenterY), paint);
-    }
-
-    if (!isLast) {
-      canvas.drawLine(
-        Offset(centerX, iconCenterY),
-        Offset(centerX, size.height),
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _TimelinePainter oldDelegate) {
-    return oldDelegate.isFirst != isFirst ||
-        oldDelegate.isLast != isLast ||
-        oldDelegate.color != color;
   }
 }

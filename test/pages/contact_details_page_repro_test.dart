@@ -125,7 +125,7 @@ void main() {
 
       // Verify fields are populated
       expect(find.text('John Doe'), findsAtLeastNWidgets(1));
-      expect(find.text('New York'), findsOneWidget); // Location
+      expect(find.textContaining('New York'), findsOneWidget); // Location
       expect(find.text('Some notes'), findsOneWidget);
       expect(find.textContaining('Johnny'), findsOneWidget);
 
