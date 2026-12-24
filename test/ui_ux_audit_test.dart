@@ -501,6 +501,9 @@ void main() {
       await tapTab(Icons.menu_book_outlined, 'prayer diary');
       expect(find.text('Prayer diary'), findsOneWidget);
 
+      // The filter chips scroll sideways on narrow screens.
+      await tester.ensureVisible(find.text('Answered').first);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Answered').first);
       await checkpoint('prayer diary answered filter');
       final answeredChip = tester.widget<Semantics>(

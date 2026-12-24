@@ -42,7 +42,7 @@ Future<_Calls> _pump(
           child: PrayerDiaryCard(
             request: request,
             names: 'Grace Liu',
-            initials: 'GL',
+            initials: const ['GL'],
             prayedDates: prayed,
             now: _now,
             onOpen: () {},

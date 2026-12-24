@@ -4,9 +4,11 @@ import '../db/db_helper.dart';
 import '../main.dart'; // To access CrispColorScheme extension on ColorScheme
 import '../models/contact.dart';
 import '../models/prayer_request.dart';
+import '../widgets/crisp_page_header.dart';
 import '../widgets/crisp_toast.dart';
 import '../widgets/log_prayer_request_sheet.dart';
 import '../widgets/prayer_diary_card.dart';
+import '../widgets/prayer_empty_state.dart';
 import '../widgets/skeleton_loader.dart';
 import 'prayer_request_details_page.dart';
 
@@ -244,67 +246,65 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final loadingFirstPage = _isLoading && _requests.isEmpty;
     return Scaffold(
-      backgroundColor: colorScheme.surfaceTint,
-      appBar: AppBar(
-        centerTitle: false,
-        titleSpacing: 16,
-        title: const Text('Prayer diary'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: IconButton.filled(
-              tooltip: 'Log prayer request',
-              onPressed: _openLogPrayerRequestSheet,
-              style: IconButton.styleFrom(
-                backgroundColor: colorScheme.primary,
-                foregroundColor: colorScheme.onPrimary,
-                fixedSize: const Size(44, 44),
-              ),
-              icon: const Icon(Icons.add, size: 20),
+      body: SafeArea(
+        child: Column(
+          children: [
+            CrispPageHeader(
+              title: 'Prayer diary',
+              subtitle: loadingFirstPage
+                  ? null
+                  : '${_countFor(PrayerRequestStatus.pending)} praying · '
+                      '${_countFor(PrayerRequestStatus.answered)} answered',
+              leading:
+                  Navigator.of(context).canPop() ? const BackButton() : null,
+              actions: [
+                CrispHeaderButton(
+                  icon: Icons.add,
+                  tooltip: 'Log prayer request',
+                  primary: true,
+                  onPressed: _openLogPrayerRequestSheet,
+                ),
+              ],
             ),
-          ),
-        ],
+            _buildTabs(loading: loadingFirstPage),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: _loadRequests,
+                child: _buildBody(),
+              ),
+            ),
+          ],
+        ),
       ),
-      body: RefreshIndicator(onRefresh: _loadRequests, child: _buildBody()),
     );
   }
 
-  Widget _buildBody() {
-    final loadingFirstPage = _isLoading && _requests.isEmpty;
+  int _countFor(PrayerRequestStatus? status) => status == null
+      ? _requests.length
+      : _requests.where((r) => r.status == status).length;
 
-    return Column(
-      children: [
-        _buildTabs(loading: loadingFirstPage),
-        Expanded(
-          child: loadingFirstPage
-              ? _buildLoadingState()
-              : _requests.isEmpty
-                  ? _buildEmptyState()
-                  : _buildPrayerList(),
-        ),
-      ],
-    );
+  Widget _buildBody() {
+    if (_isLoading && _requests.isEmpty) return _buildLoadingState();
+    return _requests.isEmpty ? _buildEmptyState() : _buildPrayerList();
   }
 
   Widget _buildTabs({required bool loading}) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        border: Border(bottom: BorderSide(color: colorScheme.cardBorder)),
-      ),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        alignment: WrapAlignment.start,
-        children: [
-          for (final (label, status) in _tabs)
-            _buildTab(label, status, colorScheme, loading: loading),
-        ],
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+        child: Row(
+          children: [
+            for (final (label, status) in _tabs) ...[
+              if (status != null) const SizedBox(width: 8),
+              _buildTab(label, status, colorScheme, loading: loading),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -316,50 +316,74 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
     required bool loading,
   }) {
     final selected = _filter == status;
-    final count = status == null
-        ? _requests.length
-        : _requests.where((r) => r.status == status).length;
-    final labelStyle = TextStyle(
-      fontSize: 12.5,
-      fontWeight: FontWeight.w700,
-      color: selected ? colorScheme.onSurface : colorScheme.secondaryText,
-    );
-    final countStyle = TextStyle(
-      fontSize: 11.5,
-      fontWeight: FontWeight.w700,
-      color: selected ? colorScheme.primary : colorScheme.secondaryText,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
+    final count = _countFor(status);
     final countLabel =
         loading ? 'loading' : '$count ${count == 1 ? 'request' : 'requests'}';
+    final foreground = selected ? colorScheme.surface : colorScheme.onSurface;
 
     return Semantics(
       label: '$label, $countLabel',
       selected: selected,
       button: true,
       excludeSemantics: true,
-      child: Material(
-        color: selected ? colorScheme.surface : Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(9),
-          side: selected
-              ? BorderSide(color: colorScheme.cardBorder)
-              : BorderSide.none,
-        ),
-        child: InkWell(
-          onTap: () => setState(() => _filter = status),
-          borderRadius: BorderRadius.circular(9),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(label, style: labelStyle),
-                  const SizedBox(width: 5),
-                  Text(loading ? '—' : '$count', style: countStyle),
-                ],
+      onTap: () => setState(() => _filter = status),
+      child: InkWell(
+        onTap: () => setState(() => _filter = status),
+        borderRadius: BorderRadius.circular(24),
+        // The pill is 40px tall inside a 48px touch target.
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Ink(
+            decoration: BoxDecoration(
+              color: selected ? colorScheme.onSurface : colorScheme.surfaceTint,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: foreground,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      constraints: const BoxConstraints(
+                        minWidth: 24,
+                        minHeight: 24,
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 7),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? colorScheme.surface.withValues(alpha: 0.2)
+                            : colorScheme.surface,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Text(
+                          loading ? '—' : '$count',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: selected
+                                ? colorScheme.surface
+                                : colorScheme.secondaryText,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -373,7 +397,7 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
       duration: const Duration(seconds: 6),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         children: const [
           _PrayerDiaryCardSkeleton(),
           SizedBox(height: 10),
@@ -386,78 +410,40 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
   }
 
   Widget _buildEmptyState() {
-    final theme = Theme.of(context);
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
-      children: [
-        Icon(
-          Icons.self_improvement_outlined,
-          size: 56,
-          color: theme.colorScheme.outline,
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'No prayers yet',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w800,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
+    return PrayerEmptyState(
+      icon: Icons.self_improvement_outlined,
+      title: 'No prayers yet',
+      message:
           'Keep a record of your prayers and celebrate how they are answered.',
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodyLarge?.copyWith(
-            color: theme.colorScheme.secondaryText,
-          ),
-        ),
-        const SizedBox(height: 20),
-        Center(
-          child: FilledButton.icon(
-            onPressed: _openLogPrayerRequestSheet,
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('Log prayer request'),
-          ),
-        ),
-      ],
+      action: PrayerEmptyState.addButton(
+        label: 'Log prayer request',
+        onPressed: _openLogPrayerRequestSheet,
+      ),
     );
   }
 
   Widget _buildFilteredEmptyState() {
-    final theme = Theme.of(context);
     final label = switch (_filter) {
       PrayerRequestStatus.answered => 'answered',
       PrayerRequestStatus.archived => 'archived',
       PrayerRequestStatus.pending => 'active',
       null => '',
     };
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
-      children: [
-        Text(
-          label.isEmpty
-              ? 'No prayers in this view yet.'
-              : 'No $label prayers yet.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: 8),
-        TextButton(
-          onPressed: () => setState(() => _filter = null),
-          child: const Text('Show all prayers'),
-        ),
-      ],
+    return PrayerEmptyState(
+      icon: Icons.self_improvement_outlined,
+      title: label.isEmpty
+          ? 'No prayers in this view yet.'
+          : 'No $label prayers yet.',
+      action: TextButton(
+        onPressed: () => setState(() => _filter = null),
+        style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+        child: const Text('Show all prayers'),
+      ),
     );
   }
 
   Widget _buildPrayerList() {
+    final colorScheme = Theme.of(context).colorScheme;
     final filtered = _filter == null
         ? _requests
         : _requests.where((r) => r.status == _filter).toList();
@@ -466,25 +452,44 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
       return _buildFilteredEmptyState();
     }
 
-    return ListView.builder(
+    return CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-      itemCount: filtered.length,
-      itemBuilder: (context, index) {
-        final request = filtered[index];
-        return PrayerDiaryCard(
-          key: ValueKey(request.id ?? request.syncId),
-          request: request,
-          names: _namesFor(request),
-          initials: _initialsFor(request),
-          prayedDates: _prayedDates[request.id] ?? const [],
-          onOpen: () => _openPrayerRequestDetails(request),
-          onTogglePrayed: () => _togglePrayed(request),
-          onSetStatus: (status, comment) =>
-              _setStatus(request, status, comment),
-          onEditNote: (note) => _updateReflectionNote(request, note),
-        );
-      },
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          // One card around the whole list, with hairlines between rows.
+          sliver: DecoratedSliver(
+            decoration: BoxDecoration(
+              color: colorScheme.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: colorScheme.cardBorder),
+            ),
+            sliver: SliverList.separated(
+              itemCount: filtered.length,
+              separatorBuilder: (context, index) => Divider(
+                height: 1,
+                thickness: 1,
+                color: colorScheme.hairline,
+              ),
+              itemBuilder: (context, index) {
+                final request = filtered[index];
+                return PrayerDiaryCard(
+                  key: ValueKey(request.id ?? request.syncId),
+                  request: request,
+                  names: _namesFor(request),
+                  initials: _initialsFor(request),
+                  prayedDates: _prayedDates[request.id] ?? const [],
+                  onOpen: () => _openPrayerRequestDetails(request),
+                  onTogglePrayed: () => _togglePrayed(request),
+                  onSetStatus: (status, comment) =>
+                      _setStatus(request, status, comment),
+                  onEditNote: (note) => _updateReflectionNote(request, note),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -528,13 +533,10 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
     return names.isEmpty ? 'Unknown contact' : names;
   }
 
-  String _initialsFor(PrayerRequest request) {
-    for (final id in request.participantIds) {
-      final contact = _contactLookup[id];
-      if (contact != null) return contact.initials;
-    }
-    return '?';
-  }
+  List<String> _initialsFor(PrayerRequest request) => request.participantIds
+      .map((id) => _contactLookup[id]?.initials)
+      .whereType<String>()
+      .toList();
 
   String? _displayNameForContact(String contactId) {
     final contact = _contactLookup[contactId];
@@ -561,7 +563,7 @@ class _PrayerDiaryCardSkeleton extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: colorScheme.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: colorScheme.cardBorder),
       ),
       child: Column(
