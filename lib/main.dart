@@ -229,7 +229,7 @@ ThemeData buildAppTheme(Brightness brightness, double baseFontSize) {
               : FontWeight.w600,
           color: states.contains(WidgetState.selected)
               ? colorScheme.primary
-              : colorScheme.outline,
+              : colorScheme.onSurfaceVariant,
         ),
       ),
     ),
