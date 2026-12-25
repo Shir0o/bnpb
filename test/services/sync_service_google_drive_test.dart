@@ -95,7 +95,10 @@ void main() {
   setUp(() {
     tempDir = Directory.systemTemp.createTempSync('google_sync_test');
     PathProviderPlatform.instance = MockPathProviderPlatform(tempDir);
-    SharedPreferences.setMockInitialValues({'sync_type': 'googleDrive'});
+    SharedPreferences.setMockInitialValues({
+      'sync_type': 'googleDrive',
+      SyncEncryptionService.plaintextSyncPref: true,
+    });
     FlutterSecureStorage.setMockInitialValues({});
 
     googleDrive = MockGoogleDriveService();
@@ -136,6 +139,30 @@ void main() {
       tempDir.deleteSync(recursive: true);
     }
   });
+
+  test(
+    'sync stays paused until encryption is on or plaintext is explicitly allowed',
+    () async {
+      SharedPreferences.setMockInitialValues({'sync_type': 'googleDrive'});
+
+      await syncService.performSync(force: true);
+
+      expect(syncService.encryptionState.value?.setupRequired, isTrue);
+      verifyNever(() => _importChanges(coordinator));
+      verifyNever(() => coordinator.exportChanges(any()));
+
+      SharedPreferences.setMockInitialValues({
+        'sync_type': 'googleDrive',
+        SyncEncryptionService.plaintextSyncPref: true,
+      });
+      when(() => googleDrive.listSyncFiles()).thenAnswer((_) async => []);
+
+      await syncService.performSync(force: true);
+
+      verify(() => _importChanges(coordinator)).called(1);
+      verify(() => coordinator.exportChanges(any())).called(1);
+    },
+  );
 
   test(
     'downloads every unprocessed remote delta file from mobile devices',
@@ -297,6 +324,7 @@ void main() {
       SharedPreferences.setMockInitialValues({
         'sync_type': 'local',
         'sync_directory_path': tempDir.path,
+        SyncEncryptionService.plaintextSyncPref: true,
       });
 
       runInFakeTime((async) {
@@ -628,6 +656,7 @@ void main() {
           '${sha256.convert(utf8.encode('desktop@example.com'))}';
       SharedPreferences.setMockInitialValues({
         'sync_type': 'googleDrive',
+        SyncEncryptionService.plaintextSyncPref: true,
         cursorKey: DateTime.utc(2026, 11).toIso8601String(),
       });
 
@@ -643,8 +672,11 @@ void main() {
           '${sha256.convert(utf8.encode('desktop@example.com'))}';
       SharedPreferences.setMockInitialValues({
         'sync_type': 'googleDrive',
-        'sync_encryption_marker':
-            const SyncEncryptionState(SyncEncryptionStatus.off).marker,
+        'sync_encryption_marker': const SyncEncryptionState(
+          SyncEncryptionStatus.off,
+          plaintextOptIn: true,
+        ).marker,
+        SyncEncryptionService.plaintextSyncPref: true,
         cursorKey: DateTime.utc(2026, 11).toIso8601String(),
       });
       await syncService.performSync(force: true);

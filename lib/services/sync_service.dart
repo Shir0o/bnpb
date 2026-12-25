@@ -395,6 +395,21 @@ class SyncService {
         return result;
       });
 
+  /// Allows sync to run unencrypted until encryption is turned on. Callers
+  /// must have obtained the user's explicit informed consent first.
+  Future<void> allowPlaintextSync() => _runExclusive(() async {
+        final folder = await _requireSyncFolder();
+        final state = (await _prepareEncryption(folder)).$1;
+        if (state.status != SyncEncryptionStatus.off) {
+          throw const SyncConfigurationException(
+            'Sync encryption is still in use. Turn it off first.',
+          );
+        }
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(SyncEncryptionService.plaintextSyncPref, true);
+        await _prepareEncryption(folder);
+      });
+
   /// Unlocks the folder's sync key on this device. If the device had another
   /// key (a key mismatch), the files under that key are re-encrypted with
   /// the folder's key and the report is returned; the earlier key is kept
@@ -617,6 +632,8 @@ class SyncService {
         if (report.complete && !report.checkedOnly) {
           await _encryption.deleteKeyFiles(folder);
           await _encryption.forgetKey();
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setBool(SyncEncryptionService.plaintextSyncPref, true);
         }
         await _prepareEncryption(folder);
         return report;
@@ -651,6 +668,8 @@ class SyncService {
         }
         if (report == null || (report.complete && !report.checkedOnly)) {
           await _encryption.forgetKey();
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setBool(SyncEncryptionService.plaintextSyncPref, true);
         }
         await _prepareEncryption(folder);
         return report;

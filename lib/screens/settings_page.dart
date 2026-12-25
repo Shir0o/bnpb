@@ -76,6 +76,7 @@ class _SettingsPageState extends State<SettingsPage>
   GoogleSignInAccount? _googleUser;
   String _sttFolderName = TimeTrackerSyncService.defaultDriveFolderName;
   String _sttMarkers = TimeTrackerSyncService.defaultNameMarkers.join(', ');
+  bool _sttCsvImportEnabled = false;
   int _dismissedRecordCount = 0;
   final TimeTrackerSyncService _timeTrackerService = TimeTrackerSyncService();
 
@@ -134,6 +135,7 @@ class _SettingsPageState extends State<SettingsPage>
     _syncSkipped = await SyncService().getSkippedFileCounts();
     _sttFolderName = await _timeTrackerService.getDriveFolderName();
     _sttMarkers = (await _timeTrackerService.getNameMarkers()).join(', ');
+    _sttCsvImportEnabled = await _timeTrackerService.isCsvImportEnabled();
     _dismissedRecordCount = await _loadDismissedRecordCount();
 
     // Note: We no longer await GoogleDriveService().currentUser here
@@ -524,7 +526,9 @@ class _SettingsPageState extends State<SettingsPage>
           ListTile(
             leading: _googleUser != null
                 ? CircleAvatar(
-                    backgroundImage: NetworkImage(_googleUser!.photoUrl ?? ''),
+                    backgroundImage: (_googleUser!.photoUrl ?? '').isEmpty
+                        ? null
+                        : NetworkImage(_googleUser!.photoUrl!),
                     radius: 12,
                   )
                 : _rowIcon(Icons.account_circle_outlined),
@@ -594,6 +598,19 @@ class _SettingsPageState extends State<SettingsPage>
           },
         ),
         ListTile(
+          leading: _rowIcon(Icons.cloud_download_outlined),
+          title: const Text('Automatic CSV import'),
+          subtitle: Text(
+            _sttCsvImportEnabled
+                ? 'On — reads time tracking CSVs from Google Drive'
+                : 'Off — turn on to read time tracking CSVs from Google Drive',
+          ),
+          trailing: CrispSwitch(
+            value: _sttCsvImportEnabled,
+            onChanged: _toggleCsvImport,
+          ),
+        ),
+        ListTile(
           leading: _rowIcon(Icons.tag_outlined),
           title: const Text('Contact name markers'),
           subtitle: Text(
@@ -637,7 +654,7 @@ class _SettingsPageState extends State<SettingsPage>
     bool isLoadingFolders = false;
     void Function(void Function())? updateDialogState;
 
-    if (_googleUser != null) {
+    if (_googleUser != null && _sttCsvImportEnabled) {
       isLoadingFolders = true;
       GoogleDriveService().listUserFolders().then((folders) {
         if (mounted) {
@@ -813,12 +830,78 @@ class _SettingsPageState extends State<SettingsPage>
     );
   }
 
+  Future<void> _toggleCsvImport(bool value) async {
+    if (!value) {
+      await _timeTrackerService.setCsvImportEnabled(false);
+      if (mounted) setState(() => _sttCsvImportEnabled = false);
+      return;
+    }
+    final enabled = await _enableCsvImport();
+    if (enabled && mounted) {
+      setState(() => _sttCsvImportEnabled = true);
+      await _syncTimeTracker();
+    }
+  }
+
+  Future<bool> _enableCsvImport() async {
+    final overlay = Overlay.of(context);
+    if (_googleUser == null) {
+      CrispToast.showOnOverlay(overlay, 'Sign in to Google Drive first');
+      return false;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Turn on Automatic CSV import?'),
+        content: const Text(
+          'BNPB will ask Google for read-only access to your Google Drive '
+          '(drive.readonly) so it can read your time tracking CSV export. '
+          'You can turn this off in Settings, or revoke access in your '
+          'Google account.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Turn on'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return false;
+    CrispToast.showOnOverlay(
+      overlay,
+      'Requesting Google Drive read access...',
+    );
+    final granted =
+        await GoogleDriveService().requestDrivePermissions(csvImport: true);
+    if (!granted) {
+      if (mounted) {
+        CrispToast.showOnOverlay(
+          overlay,
+          'Google Drive read access was not granted',
+        );
+      }
+      return false;
+    }
+    await _timeTrackerService.setCsvImportEnabled(true);
+    return true;
+  }
+
   Future<void> _syncTimeTracker() async {
     final overlay = Overlay.of(context);
     final googleUser = await GoogleDriveService().currentUser;
     if (googleUser == null) {
       CrispToast.showOnOverlay(overlay, 'Please sign in to Google Drive first');
       return;
+    }
+    if (!_sttCsvImportEnabled) {
+      final enabled = await _enableCsvImport();
+      if (!enabled || !mounted) return;
+      setState(() => _sttCsvImportEnabled = true);
     }
 
     try {
@@ -851,7 +934,8 @@ class _SettingsPageState extends State<SettingsPage>
           overlay,
           'Requesting Google Drive read permissions...',
         );
-        final granted = await GoogleDriveService().requestDrivePermissions();
+        final granted =
+            await GoogleDriveService().requestDrivePermissions(csvImport: true);
         if (granted && mounted) {
           _syncTimeTracker();
           return;
@@ -1398,32 +1482,63 @@ class _SettingsPageState extends State<SettingsPage>
   }
 
   Future<void> _confirmSecurePurge() async {
+    final showRemote = _syncType == SyncType.googleDrive && _googleUser != null;
+    var deleteRemote = false;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Purge all data?'),
-        content: const Text(
-          'Deletes all local contacts, interactions, and settings on this device. Existing Google Drive sync files are not removed. This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Purge all data?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                showRemote
+                    ? 'Deletes all local contacts, interactions, and settings on this device. This cannot be undone.'
+                    : 'Deletes all local contacts, interactions, and settings on this device. Existing Google Drive sync files are not removed. This cannot be undone.',
+              ),
+              if (showRemote) ...[
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: deleteRemote,
+                  onChanged: (value) =>
+                      setDialogState(() => deleteRemote = value ?? false),
+                  title: const Text(
+                    'Also delete sync files from Google Drive',
+                  ),
+                  subtitle: const Text(
+                    'Permanently removes every file in the BNPB-Sync folder, '
+                    'including its key file.',
+                  ),
+                ),
+              ],
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
             ),
-            child: const Text('Purge'),
-          ),
-        ],
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
+              child: const Text('Purge'),
+            ),
+          ],
+        ),
       ),
     );
     if (confirmed == true) {
       setState(() => _isPurging = true);
       await ReminderService().cancelAll();
-      final complete = await _securityService.secureDeleteAllData();
+      final complete = await _securityService.secureDeleteAllData(
+        deleteRemoteSync: deleteRemote,
+      );
       if (!complete && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(

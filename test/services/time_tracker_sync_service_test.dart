@@ -51,7 +51,9 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
     ];
 
     setUp(() async {
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+        TimeTrackerSyncService.csvImportEnabledPref: true,
+      });
       db = await databaseFactory.openDatabase(inMemoryDatabasePath);
       DBHelper.setDatabaseForTest(db);
       await DBHelper().createSchemaForTest(db);
@@ -93,6 +95,32 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
       await syncService.setNameMarkers('@, ##');
       expect(await syncService.getNameMarkers(), ['@', '##']);
     });
+
+    test(
+      'automatic CSV import is off by default and does not query Drive',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final fresh = TimeTrackerSyncService(driveService: mockDriveService);
+        await fresh.ensureLoaded();
+
+        expect(await fresh.isCsvImportEnabled(), isFalse);
+        expect(await fresh.syncFromDrive(contacts: contacts), isEmpty);
+        verifyNever(
+          () => mockDriveService.findLatestFileInFolder(
+            folderName: 'Time track',
+            namePrefixes: TimeTrackerSyncService.exportFilePrefixes,
+          ),
+        );
+
+        await fresh.setCsvImportEnabled(true);
+        expect(await fresh.isCsvImportEnabled(), isTrue);
+        final prefs = await SharedPreferences.getInstance();
+        expect(
+          prefs.getBool(TimeTrackerSyncService.csvImportEnabledPref),
+          isTrue,
+        );
+      },
+    );
 
     test(
       'syncFromDrive queries configured folder instead of hardcoded Time track',

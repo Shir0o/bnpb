@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bnpb/db/db_helper.dart';
+import 'package:bnpb/services/google_drive_service.dart';
 import 'package:bnpb/services/security_service.dart';
 import 'package:bnpb/services/sync_coordinator.dart';
 import 'package:bnpb/services/sync_encryption.dart';
@@ -9,6 +10,7 @@ import 'package:bnpb/services/sync_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -16,6 +18,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../helpers/sync_crypto_fakes.dart';
+
+class MockGoogleDriveService extends Mock implements GoogleDriveService {}
 
 class _FakePathProvider extends PathProviderPlatform
     with MockPlatformInterfaceMixin {
@@ -79,6 +83,7 @@ void main() {
   });
 
   tearDown(() async {
+    GoogleDriveService.resetTestOverride();
     if (await root.exists()) await root.delete(recursive: true);
   });
 
@@ -182,5 +187,39 @@ void main() {
     await SecurityService().secureDeleteAllData();
 
     expect(sync.encryptionState.value, isNull);
+  });
+
+  test('remote purge deletes Drive sync files and signs out', () async {
+    final drive = MockGoogleDriveService();
+    when(() => drive.deleteSyncFolderFiles()).thenAnswer((_) async => 3);
+    when(() => drive.signOut()).thenAnswer((_) async {});
+    GoogleDriveService.overrideForTest(drive);
+
+    final complete = await SecurityService().secureDeleteAllData(
+      deleteRemoteSync: true,
+    );
+
+    expect(complete, isTrue);
+    verify(() => drive.deleteSyncFolderFiles()).called(1);
+    verify(() => drive.signOut()).called(1);
+    expect(secure.containsKey('sync_key_v2'), isFalse);
+  });
+
+  test('remote purge failure reports incomplete but still wipes local data',
+      () async {
+    final drive = MockGoogleDriveService();
+    when(() => drive.deleteSyncFolderFiles())
+        .thenThrow(Exception('Drive offline'));
+    when(() => drive.signOut()).thenAnswer((_) async {});
+    GoogleDriveService.overrideForTest(drive);
+
+    final complete = await SecurityService().secureDeleteAllData(
+      deleteRemoteSync: true,
+    );
+
+    expect(complete, isFalse);
+    expect(secure.containsKey('sync_key_v2'), isFalse);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('sync_directory_path'), isFalse);
   });
 }

@@ -59,6 +59,34 @@ void main() {
         ],
       });
 
+  test(
+      'sync is paused without encryption until plaintext is explicitly allowed',
+      () async {
+    final before = await service.refreshEncryptionState();
+    expect(before!.status, SyncEncryptionStatus.off);
+    expect(before.setupRequired, isTrue);
+    expect(before.paused, isTrue);
+
+    await service.allowPlaintextSync();
+
+    final after = service.encryptionState.value!;
+    expect(after.status, SyncEncryptionStatus.off);
+    expect(after.plaintextOptIn, isTrue);
+    expect(after.setupRequired, isFalse);
+    expect(after.paused, isFalse);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(SyncEncryptionService.plaintextSyncPref), isTrue);
+  });
+
+  test('turning encryption off records the plaintext opt-in only when complete',
+      () async {
+    await service.enableEncryption(passphrase);
+    final off = await service.turnOffEncryption();
+    expect(off.complete, isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(SyncEncryptionService.plaintextSyncPref), isTrue);
+  });
+
   test('turn on, encrypt existing files, then turn off again', () async {
     File(p.join(dir.path, 'phone_1_data.json')).writeAsStringSync(delta('a'));
     File(p.join(dir.path, 'phone_2_data.json')).writeAsStringSync(
@@ -111,6 +139,11 @@ void main() {
     expect(report.wrongKey, 1);
     expect(names(), contains(SyncKeyFile.fileName));
     expect(secure.containsKey('sync_key_v2'), isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getBool(SyncEncryptionService.plaintextSyncPref) ?? false,
+      isFalse,
+    );
   });
 
   test('another device unlocks with the passphrase', () async {

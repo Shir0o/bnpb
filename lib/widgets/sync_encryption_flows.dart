@@ -24,7 +24,9 @@ String syncEncryptionSummary(
   final newer = skipped[SyncSkipReason.needsNewerApp] ?? 0;
   final base = switch (state?.status) {
     null => 'Tap to check or turn on',
-    SyncEncryptionStatus.off => 'Off — sync files are not encrypted',
+    SyncEncryptionStatus.off => (state?.setupRequired ?? true)
+        ? 'Setup required — turn on encryption or allow unencrypted sync'
+        : 'Off — sync files are not encrypted',
     SyncEncryptionStatus.legacyV1 => 'Earlier encryption — tap to upgrade it',
     SyncEncryptionStatus.on => 'On',
     SyncEncryptionStatus.locked => 'Sync paused — enter the sync passphrase',
@@ -79,12 +81,12 @@ Future<bool> showSyncEncryptionFlow(
   }
   switch (state.status) {
     case SyncEncryptionStatus.off:
+      if (state.setupRequired) {
+        return _setupRequired(context, syncService);
+      }
+      return _turnOn(context, syncService, upgrading: false);
     case SyncEncryptionStatus.legacyV1:
-      return _turnOn(
-        context,
-        syncService,
-        upgrading: state.status == SyncEncryptionStatus.legacyV1,
-      );
+      return _turnOn(context, syncService, upgrading: true);
     case SyncEncryptionStatus.locked:
     case SyncEncryptionStatus.keyMismatch:
       return _unlock(context, syncService, state);
@@ -118,6 +120,75 @@ const _recoveryText =
     'Keep the passphrase (and the recovery code) in a password manager. If '
     'both are lost and no device still has the key, the encrypted sync copy '
     "can't be recovered. Data on your devices isn't affected.";
+
+Future<bool> _setupRequired(BuildContext context, SyncService service) async {
+  final choice = await showDialog<String>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Set up sync encryption'),
+      content: const Text(
+        'Sync is paused until you protect it. Turn on sync encryption with a '
+        'passphrase, or explicitly allow unencrypted sync.\n\n'
+        'Unencrypted sync files are plain JSON: anyone with access to the '
+        'sync folder or your Google Drive can read your contacts, '
+        'interactions and prayers.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop('plaintext'),
+          child: const Text('Sync without encryption'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop('encrypt'),
+          child: const Text('Turn on encryption'),
+        ),
+      ],
+    ),
+  );
+  if (choice == null || !context.mounted) return false;
+  if (choice == 'encrypt') {
+    return _turnOn(context, service, upgrading: false);
+  }
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Sync without encryption?'),
+      content: const Text(
+        'BNPB will write and read plain JSON sync files. Anyone who can '
+        'access your sync folder or Google Drive can read them. You can turn '
+        'encryption on later in Settings.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('Use unencrypted sync'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return false;
+  try {
+    await _withProgress(
+      context,
+      'Allowing unencrypted sync…',
+      (_) => service.allowPlaintextSync(),
+    );
+  } catch (e) {
+    if (context.mounted) CrispToast.show(context, _message(e));
+    return false;
+  }
+  if (!context.mounted) return true;
+  CrispToast.show(context, 'Sync will continue without encryption');
+  return true;
+}
 
 Future<bool> _turnOn(
   BuildContext context,
@@ -425,7 +496,9 @@ Future<bool> _turnOff(BuildContext context, SyncService service) async {
       content: const Text(
         'Every encrypted sync file is converted back to an unencrypted file, '
         'then the sync key is deleted from the sync folder and this device. '
-        'Your other devices ask you to confirm before they stop encrypting.',
+        'Sync will continue without encryption, so anyone with access to the '
+        'sync folder can read the files. Your other devices ask you to '
+        'confirm before they stop encrypting.',
       ),
       actions: [
         TextButton(

@@ -15,6 +15,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 import '../constants/storage.dart';
 import '../db/db_helper.dart';
 import 'ai_removal_cleanup.dart';
+import 'google_drive_service.dart';
 import 'mcp/ai_connector.dart';
 import 'pbkdf2.dart';
 import 'sync_crypto.dart';
@@ -448,7 +449,12 @@ class SecurityService {
   /// Securely deletes the encrypted database, rolling backups, and all stored
   /// credentials. Returns `true` when the purge completed, including removal
   /// of leftover in-app AI artifacts.
-  Future<bool> secureDeleteAllData() async {
+  ///
+  /// When [deleteRemoteSync] is true, the files in the Google Drive
+  /// `BNPB-Sync` folder are permanently deleted (and Google is signed out)
+  /// before local cleanup. A failure there makes the result false while the
+  /// local wipe still runs.
+  Future<bool> secureDeleteAllData({bool deleteRemoteSync = false}) async {
     // 1. Close any open database connection via DBHelper to release file locks.
     await DBHelper().close();
 
@@ -469,6 +475,20 @@ class SecurityService {
       await AiConnector().turnOff();
     } catch (_) {
       complete = false;
+    }
+
+    if (deleteRemoteSync) {
+      try {
+        await GoogleDriveService().deleteSyncFolderFiles();
+      } catch (e) {
+        debugPrint('Remote Google Drive purge failed: $e');
+        complete = false;
+      }
+      try {
+        await GoogleDriveService().signOut();
+      } catch (e) {
+        debugPrint('Google Drive sign-out after purge failed: $e');
+      }
     }
 
     // 2. Clear credentials from secure storage first.

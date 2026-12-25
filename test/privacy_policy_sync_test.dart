@@ -40,6 +40,16 @@ void main() {
     'not pruned automatically',
     'Automatic CSV import',
     'drive.readonly',
+    'drive.file',
+    'BNPB requests only',
+    'only when you turn on Automatic CSV import',
+    'Automatic CSV import (off by default)',
+    'Sync encryption is required before BNPB imports or exports sync files',
+    'explicitly opt in to unencrypted sync in Settings after a warning',
+    'records the choice to continue with unencrypted sync',
+    'Also delete sync files from Google Drive',
+    'permanently delete every file in the BNPB-Sync folder in your Google Drive',
+    'reports the purge as not complete while local data is still removed',
     'Deterministic features',
     'plain rules and regular expressions',
     'language model',
@@ -75,6 +85,9 @@ void main() {
     'never the passphrase.',
     'removes all associated history and reminders from the local database immediately',
     'We are evaluating removing this plaintext fallback',
+    'Sync encryption is optional and stays off until you turn it on in Settings',
+    'with only the Drive file and read-only scopes needed for that folder',
+    'When Google Drive time tracking sync is enabled',
   ];
 
   for (final entry in policies.entries) {

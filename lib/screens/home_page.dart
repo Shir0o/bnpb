@@ -188,6 +188,7 @@ class _HomePageState extends State<HomePage>
     }
 
     try {
+      if (!await _timeTrackerSyncService.isCsvImportEnabled()) return;
       final googleUser = await GoogleDriveService().currentUser;
       if (googleUser != null) {
         final candidates = await _timeTrackerSyncService.syncFromDrive(

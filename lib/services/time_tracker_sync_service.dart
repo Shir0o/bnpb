@@ -29,6 +29,7 @@ class TimeTrackerSyncService extends ChangeNotifier {
   static const String _prefKeyDriveFolder = 'stt_drive_folder_name';
   static const String _prefKeyNameMarkers = 'stt_name_markers';
   static const String _prefKeyTitleBackfillDone = 'stt_title_backfill_v2';
+  static const String csvImportEnabledPref = 'time_tracker_csv_import_enabled';
   static const String defaultDriveFolderName = 'Time track';
 
   /// Names of the automatic CSV export: Tempo's, then the legacy Simple Time
@@ -349,6 +350,20 @@ class TimeTrackerSyncService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether the user turned on Automatic CSV import, which is the only
+  /// reason BNPB asks for the `drive.readonly` scope.
+  Future<bool> isCsvImportEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(csvImportEnabledPref) ?? false;
+  }
+
+  /// Sets the Automatic CSV import preference.
+  Future<void> setCsvImportEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(csvImportEnabledPref, enabled);
+    notifyListeners();
+  }
+
   /// Queries Google Drive for the newest `tempo_records_automatic*.csv` or
   /// `stt_records_automatic*.csv` in the
   /// configured folder (or [folderName]), parses rows tagged with "Contact",
@@ -359,6 +374,7 @@ class TimeTrackerSyncService extends ChangeNotifier {
     List<Interaction>? existingInteractions,
     String? folderName,
   }) async {
+    if (!await isCsvImportEnabled()) return _stagingQueue;
     _isSyncing = true;
     notifyListeners();
 
