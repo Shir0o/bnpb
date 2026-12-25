@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:csv/csv.dart';
 import 'package:bnpb/models/candidate_interaction.dart';
 import 'package:bnpb/models/contact.dart';
+import 'package:bnpb/services/contact_name_resolver.dart';
 
 /// Parses time tracking CSV export files and extracts candidate interactions.
 class TimeTrackerParser {
@@ -44,6 +45,7 @@ class TimeTrackerParser {
     }
 
     final candidates = <CandidateInteraction>[];
+    final resolver = ContactNameResolver(contacts);
 
     for (var i = 1; i < rows.length; i++) {
       final row = rows[i];
@@ -84,6 +86,7 @@ class TimeTrackerParser {
         activityName: activityName,
         comment: comment,
         contacts: contacts,
+        resolver: resolver,
         markers: markers,
       );
 
@@ -115,13 +118,16 @@ class TimeTrackerParser {
   ///
   /// [notes] is the raw comment stored at import. Returns the corrected
   /// summary and the contacts named in the comment, or `null` when [summary]
-  /// isn't what the old parser produced (e.g. the user edited it).
+  /// isn't what the old parser produced (e.g. the user edited it). Pass a
+  /// shared [resolver] when repairing many records.
   static ({String summary, List<String> contactIds})? repairLegacyImport({
     required String summary,
     required String? notes,
     required List<Contact> contacts,
     required List<String> markers,
+    ContactNameResolver? resolver,
   }) {
+    final names = resolver ?? ContactNameResolver(contacts);
     final comment = notes?.trim() ?? '';
     if (comment.isEmpty) return null;
 
@@ -136,7 +142,7 @@ class TimeTrackerParser {
       }
       return (
         summary: summary,
-        contactIds: _resolveNames(marker.$2.trim(), contacts),
+        contactIds: names.resolve(marker.$2).contactIds,
       );
     }
 
@@ -153,6 +159,7 @@ class TimeTrackerParser {
             activityName: activityName,
             comment: comment,
             contacts: contacts,
+            resolver: names,
             markers: markers,
           );
           return (
@@ -180,6 +187,7 @@ class TimeTrackerParser {
         activityName: summary.substring(0, summary.length - suffix.length),
         comment: comment,
         contacts: contacts,
+        resolver: names,
         markers: markers,
       );
       if (extraction.contactIds.isNotEmpty) {
@@ -189,20 +197,54 @@ class TimeTrackerParser {
     return null;
   }
 
-  /// Re-parses a staged [candidate] from its raw comment. Additive only:
-  /// contacts and edits the user already made are kept.
+  /// Names in each candidate's comment that still need the user's answer, by
+  /// fingerprint. Drafted candidates have none: their people were confirmed.
+  static Map<String, List<UnresolvedName>> findUnresolvedNames(
+    List<CandidateInteraction> candidates, {
+    required List<Contact> contacts,
+    required List<String> markers,
+  }) {
+    final resolver = ContactNameResolver(contacts);
+    return {
+      for (final candidate in candidates)
+        if (candidate.status != CandidateStatus.drafted)
+          candidate.fingerprint: _extractContactsAndSummary(
+            activityName: candidate.activityName,
+            comment: candidate.rawComment.trim(),
+            contacts: contacts,
+            resolver: resolver,
+            markers: markers,
+          )
+              .unresolved
+              .where(
+                (name) =>
+                    !name.contactIds.any(candidate.matchedContactIds.contains),
+              )
+              .toList(),
+    };
+  }
+
+  /// Re-parses a staged [candidate] from its raw comment. People are added,
+  /// and only removed when they were a guess: the name in the comment fits
+  /// several contacts, or somebody who isn't a contact. Drafted candidates
+  /// keep exactly the people that were confirmed for them.
   static CandidateInteraction reparseCandidate(
     CandidateInteraction candidate, {
     required List<Contact> contacts,
     required List<String> markers,
+    ContactNameResolver? resolver,
   }) {
-    if (candidate.rawComment.trim().isEmpty || contacts.isEmpty) {
+    final names = resolver ?? ContactNameResolver(contacts);
+    if (candidate.rawComment.trim().isEmpty ||
+        contacts.isEmpty ||
+        candidate.status == CandidateStatus.drafted) {
       return candidate;
     }
     final extraction = _extractContactsAndSummary(
       activityName: candidate.activityName,
       comment: candidate.rawComment,
       contacts: contacts,
+      resolver: names,
       markers: markers,
     );
     final repaired = repairLegacyImport(
@@ -210,9 +252,13 @@ class TimeTrackerParser {
       notes: candidate.rawComment,
       contacts: contacts,
       markers: markers,
+      resolver: names,
     );
+    final guessed = {
+      for (final name in extraction.unresolved) ...name.contactIds,
+    };
     final ids = <String>{
-      ...candidate.matchedContactIds,
+      ...candidate.matchedContactIds.where((id) => !guessed.contains(id)),
       ...extraction.contactIds,
       ...?repaired?.contactIds,
     }.toList();
@@ -221,7 +267,7 @@ class TimeTrackerParser {
       matchedContactIds: ids,
       selected: candidate.matchedContactIds.isEmpty && ids.isNotEmpty
           ? true
-          : candidate.selected,
+          : candidate.selected && ids.isNotEmpty,
     );
   }
 
@@ -240,6 +286,7 @@ class TimeTrackerParser {
     required String activityName,
     required String comment,
     required List<Contact> contacts,
+    required ContactNameResolver resolver,
     required List<String> markers,
   }) {
     if (comment.isEmpty) {
@@ -254,7 +301,7 @@ class TimeTrackerParser {
       final prefix = marker.$1?.trim();
       final namesPart = marker.$2.trim();
 
-      final matchedIds = _resolveNames(namesPart, contacts);
+      final names = resolver.resolve(namesPart, offerUnknown: true);
       String summary;
       if (prefix != null && prefix.isNotEmpty) {
         summary = '$activityName - $prefix';
@@ -262,24 +309,33 @@ class TimeTrackerParser {
         summary = '$activityName $comment';
       }
 
-      return _ExtractionResult(summary: summary, contactIds: matchedIds);
+      return _ExtractionResult(
+        summary: summary,
+        contactIds: names.contactIds,
+        unresolved: names.unresolved,
+      );
     }
 
     // 2. Dash separator (`-`, `--`, `–`, `—`): names after the dash are linked
     // like a marker, plus any strongly named contact before it.
     final dash = _matchDashSeparator(comment);
+    var unresolved = const <UnresolvedName>[];
     if (dash != null && dash.$2.isNotEmpty) {
-      final afterIds = _resolveNames(dash.$2, contacts);
-      if (afterIds.isNotEmpty) {
-        final ids = <String>{...afterIds};
+      final after = resolver.resolve(dash.$2);
+      unresolved = after.unresolved;
+      if (after.contactIds.isNotEmpty) {
+        final ids = <String>{...after.contactIds};
         if (dash.$1.isNotEmpty && _matchStrongName(dash.$1, contacts) != null) {
-          ids.addAll(_resolveNames(dash.$1, contacts));
+          final before = resolver.resolve(dash.$1);
+          ids.addAll(before.contactIds);
+          unresolved = [...before.unresolved, ...unresolved];
         }
         return _ExtractionResult(
           summary: dash.$1.isEmpty
               ? '$activityName - ${dash.$2}'
               : '$activityName - $comment',
           contactIds: ids.toList(),
+          unresolved: unresolved,
         );
       }
     }
@@ -289,14 +345,12 @@ class TimeTrackerParser {
     // name is treated as ambiguous to avoid false auto-associations. Once one
     // strong match confirms the comment names people, the rest of the names
     // in it are linked too, and the full comment is kept in the title.
-    final strictMatch = _matchStrongName(comment, contacts);
-    if (strictMatch != null) {
+    if (_matchStrongName(comment, contacts) != null) {
+      final names = resolver.resolve(comment);
       return _ExtractionResult(
         summary: '$activityName - $comment',
-        contactIds: {
-          strictMatch.$1.id,
-          ..._resolveNames(comment, contacts),
-        }.toList(),
+        contactIds: names.contactIds,
+        unresolved: names.unresolved,
       );
     }
 
@@ -304,6 +358,7 @@ class TimeTrackerParser {
     return _ExtractionResult(
       summary: '$activityName - $comment',
       contactIds: [],
+      unresolved: unresolved,
     );
   }
 
@@ -398,98 +453,16 @@ class TimeTrackerParser {
 
     return best;
   }
-
-  static List<String> _resolveNames(String namesPart, List<Contact> contacts) {
-    final matchedIds = <String>{};
-    if (namesPart.trim().isEmpty || contacts.isEmpty) return [];
-
-    // Multi-word signatures, longest first so "Noe Garcia" beats "Noe".
-    final phrases = <(Contact, String)>[];
-    for (final contact in contacts) {
-      for (final name in [
-        contact.fullName.trim(),
-        contact.firstName.trim(),
-        contact.nickname?.trim() ?? '',
-      ]) {
-        if (name.isNotEmpty) phrases.add((contact, name));
-      }
-    }
-    phrases.removeWhere(
-      (p) => !p.$2.contains(RegExp(r'[\s\-]')) && p.$2 != p.$1.fullName.trim(),
-    );
-    phrases.sort((a, b) => b.$2.length.compareTo(a.$2.length));
-
-    // Split on list delimiters: , ; & + / – — spaced hyphen, 'and', 'y'
-    final rawTokens = namesPart
-        .split(
-          RegExp(r'[,;&+/\u2013\u2014]|\s+-\s+|\b(?:and|y)\b',
-              caseSensitive: false),
-        )
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .toList();
-
-    for (final token in rawTokens) {
-      // 1. Remove every multi-word/full-name match so the words around it
-      // are still matched below. If two contacts share the exact same
-      // signature, leave it unmatched rather than linking both.
-      var remaining = token;
-      for (final (_, phrase) in phrases) {
-        final regex = _wordBoundaryPattern(phrase);
-        if (!regex.hasMatch(remaining)) continue;
-        final samePhrase = phrases
-            .where(
-              (p) =>
-                  p.$2.toLowerCase() == phrase.toLowerCase() &&
-                  regex.hasMatch(remaining),
-            )
-            .map((p) => p.$1.id)
-            .toSet();
-        if (samePhrase.length == 1) {
-          matchedIds.add(samePhrase.single);
-        }
-        remaining = remaining.replaceFirst(regex, ' ');
-      }
-
-      // 2. Match first names or nicknames word by word. A word shared by
-      // several contacts (for example two different people named "Alice")
-      // is ambiguous; leave it for the staging sheet's manual picker instead
-      // of silently linking both.
-      final words =
-          remaining.split(RegExp(r'[\s\-]+')).where((w) => w.isNotEmpty);
-      for (final word in words) {
-        final cleanWord =
-            word.replaceAll(RegExp(r'[^\p{L}\p{N}_]', unicode: true), '');
-        if (cleanWord.isEmpty) continue;
-
-        final wordMatches = <String>{};
-        for (final contact in contacts) {
-          final firstName = contact.firstName.trim();
-          final nickname = contact.nickname?.trim();
-
-          final isFirstName = firstName.isNotEmpty &&
-              firstName.toLowerCase() == cleanWord.toLowerCase();
-          final isNickname = nickname != null &&
-              nickname.isNotEmpty &&
-              nickname.toLowerCase() == cleanWord.toLowerCase();
-
-          if (isFirstName || isNickname) {
-            wordMatches.add(contact.id);
-          }
-        }
-        if (wordMatches.length == 1) {
-          matchedIds.addAll(wordMatches);
-        }
-      }
-    }
-
-    return matchedIds.toList();
-  }
 }
 
 class _ExtractionResult {
   final String summary;
   final List<String> contactIds;
+  final List<UnresolvedName> unresolved;
 
-  _ExtractionResult({required this.summary, required this.contactIds});
+  _ExtractionResult({
+    required this.summary,
+    required this.contactIds,
+    this.unresolved = const [],
+  });
 }

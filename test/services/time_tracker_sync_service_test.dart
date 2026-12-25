@@ -660,6 +660,44 @@ activity name,time started,time ended,comment,categories,record tags,duration,du
             contains('c_sammy'));
         expect(await syncService.refreshStagedCandidates(contacts: crew), 0);
       });
+
+      test('undoes a guessed double match but keeps confirmed people',
+          () async {
+        final daniels = [
+          Contact(id: 'dp', firstName: 'Daniel', lastName: 'Park'),
+          Contact(id: 'dr', firstName: 'Daniel', lastName: 'Ruiz'),
+        ];
+        for (final c in daniels) {
+          await DBHelper().insertContact(c);
+        }
+        syncService.setStagingQueue([
+          CandidateInteraction(
+            fingerprint: 'fp',
+            occurredAt: DateTime(2025, 9, 23),
+            durationMinutes: 30,
+            activityName: 'Gym',
+            summary: 'Gym w/ Daniel',
+            matchedContactIds: ['dp', 'dr'],
+            rawComment: 'w/ Daniel',
+          ),
+        ]);
+        await pumpUntil(() => syncService.stagingQueue.isNotEmpty);
+
+        expect(await syncService.refreshStagedCandidates(contacts: daniels), 1);
+        final item = syncService.stagingQueue.single;
+        expect(item.matchedContactIds, isEmpty);
+        expect(item.selected, isFalse);
+
+        await syncService.savePeople(
+          item.copyWith(matchedContactIds: ['dr'], summary: 'Leg day'),
+        );
+        expect(await syncService.refreshStagedCandidates(contacts: daniels), 0);
+
+        final reloaded = TimeTrackerSyncService(driveService: mockDriveService);
+        await reloaded.ensureLoaded();
+        expect(reloaded.stagingQueue.single.matchedContactIds, ['dr']);
+        expect(reloaded.stagingQueue.single.summary, 'Leg day');
+      });
     });
   });
 }
