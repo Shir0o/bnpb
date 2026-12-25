@@ -868,6 +868,7 @@ class _SettingsPageState extends State<SettingsPage>
     final contacts = await ContactService().getContacts();
 
     await _timeTrackerService.refreshStagedCandidates(contacts: contacts);
+    final nameMarkers = await _timeTrackerService.getNameMarkers();
     if (!mounted) return;
     if (_timeTrackerService.stagingQueue.isEmpty) {
       final overlay = Overlay.of(context);
@@ -884,6 +885,8 @@ class _SettingsPageState extends State<SettingsPage>
       builder: (ctx) => TimeTrackerStagingSheet(
         candidates: _timeTrackerService.stagingQueue,
         contacts: contacts,
+        nameMarkers: nameMarkers,
+        onPeopleConfirmed: _timeTrackerService.savePeople,
         onDismissCandidates: (fingerprints) =>
             _timeTrackerService.dismissCandidates(fingerprints),
         onRestoreCandidates: (fingerprints) =>
@@ -897,7 +900,9 @@ class _SettingsPageState extends State<SettingsPage>
           if (mounted) {
             CrispToast.show(
               context,
-              'Imported ${confirmed.length} interactions',
+              confirmed.length == 1
+                  ? 'Saved to history'
+                  : 'Saved ${confirmed.length} records to history',
             );
           }
         },

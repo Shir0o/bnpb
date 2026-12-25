@@ -5,7 +5,6 @@ import 'package:bnpb/db/db_helper.dart';
 import 'package:bnpb/models/contact.dart';
 import 'package:bnpb/services/backup_service.dart';
 import 'package:bnpb/widgets/contact_multi_select.dart';
-import 'package:bnpb/widgets/quick_create_contact_dialog.dart';
 
 class MockDBHelper extends Mock implements DBHelper {}
 
@@ -75,32 +74,21 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Bob Builder');
       await tester.pumpAndSettle();
 
-      expect(find.text('No matching contacts found'), findsOneWidget);
-      expect(find.text("Quick Create 'Bob Builder'"), findsOneWidget);
-
-      // Tap Quick Create button
-      await tester.tap(find.text("Quick Create 'Bob Builder'"));
+      // One tap adds and picks the person; the search text stays.
+      await tester.tap(find.text('Add Bob Builder to contacts'));
       await tester.pumpAndSettle();
-
-      expect(find.byType(QuickCreateContactDialog), findsOneWidget);
-      expect(find.text('Bob'), findsOneWidget);
-      expect(find.text('Builder'), findsOneWidget);
-
-      // Save
-      await tester.tap(find.text('Create & Select'));
-      await tester.idle();
-
-      for (int i = 0; i < 5; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        'Bob Builder',
+      );
 
       expect(created, isNotNull);
       expect(created!.firstName, 'Bob');
       expect(created!.lastName, 'Builder');
 
-      // Tap Done
-      await tester.tap(find.text('Done'));
+      await tester.tap(find.text('Use 1 person'));
       await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
 
       expect(selectedResult, isNotNull);
       expect(selectedResult, contains(created!.id));
@@ -154,10 +142,61 @@ void main() {
 
       await tester.tap(find.text('Bob Smith'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Done'));
+      await tester.tap(find.text('Use 2 people'));
       await tester.pumpAndSettle();
 
       expect(selectedResult, containsAll(['c1', 'c2']));
     },
   );
+
+  testWidgets('the search box stays put and typing replaces the last search', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ContactMultiSelect(
+            contacts: [
+              Contact(id: 'c1', firstName: 'Alice', lastName: 'Smith'),
+              Contact(id: 'c2', firstName: 'Bob', lastName: 'Smith'),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'Smith');
+    await tester.pumpAndSettle();
+    final before = tester.getTopLeft(find.byType(TextField));
+
+    await tester.tap(find.text('Alice Smith'));
+    await tester.pumpAndSettle();
+
+    expect(tester.getTopLeft(find.byType(TextField)), before);
+    final selection =
+        tester.widget<TextField>(find.byType(TextField)).controller!.selection;
+    expect((selection.start, selection.end), (0, 5));
+  });
+
+  testWidgets('lists people similar to the suggested name first', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ContactMultiSelect(
+            suggestedName: 'Daniel Cho',
+            contacts: [
+              Contact(id: 'c1', firstName: 'Alice', lastName: 'Smith'),
+              Contact(id: 'c2', firstName: 'Dan', lastName: 'Whitfield'),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Add Daniel Cho to contacts'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Dan Whitfield').first).dy,
+      lessThan(tester.getTopLeft(find.text('Alice Smith')).dy),
+    );
+  });
 }

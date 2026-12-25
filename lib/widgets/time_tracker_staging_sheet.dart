@@ -5,15 +5,32 @@ import 'package:intl/intl.dart';
 import 'package:bnpb/main.dart';
 import 'package:bnpb/models/candidate_interaction.dart';
 import 'package:bnpb/models/contact.dart';
+import 'package:bnpb/services/contact_name_resolver.dart';
+import 'package:bnpb/services/time_tracker_parser.dart';
+import 'package:bnpb/services/time_tracker_sync_service.dart';
+import 'package:bnpb/widgets/contact_avatar.dart';
 import 'package:bnpb/widgets/contact_multi_select.dart';
 import 'package:bnpb/widgets/crisp_toast.dart';
+import 'package:bnpb/widgets/quick_create_contact_dialog.dart';
 
-/// A bottom sheet for reviewing, editing, and confirming [CandidateInteraction]s
-/// staged from a time tracking export before importing them into BNPB.
+const String _all = 'all';
+const String _needsPerson = 'needs-person';
+const String _ready = 'ready';
+
+String _records(int count) => count == 1 ? '1 record' : '$count records';
+
+/// A bottom sheet for reviewing [CandidateInteraction]s staged from a time
+/// tracking export and saving them to the interaction history. A record can
+/// only be saved once it has at least one person.
 class TimeTrackerStagingSheet extends StatefulWidget {
   final List<CandidateInteraction> candidates;
   final List<Contact> contacts;
+  final List<String> nameMarkers;
   final ValueChanged<List<CandidateInteraction>> onConfirm;
+
+  /// Stores the people confirmed for a record, so they survive closing the
+  /// sheet before saving.
+  final Future<void> Function(CandidateInteraction)? onPeopleConfirmed;
   final Future<void> Function(List<String>)? onDismissCandidates;
   final Future<void> Function(List<String>)? onRestoreCandidates;
   final VoidCallback? onDismiss;
@@ -23,6 +40,8 @@ class TimeTrackerStagingSheet extends StatefulWidget {
     required this.candidates,
     required this.contacts,
     required this.onConfirm,
+    this.nameMarkers = TimeTrackerSyncService.defaultNameMarkers,
+    this.onPeopleConfirmed,
     this.onDismissCandidates,
     this.onRestoreCandidates,
     this.onDismiss,
@@ -34,9 +53,22 @@ class TimeTrackerStagingSheet extends StatefulWidget {
 }
 
 class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
+  static final DateFormat _dateFormat = DateFormat('EEE, MMM d, y, h:mm a');
+
   late List<CandidateInteraction> _items;
-  // Filter state: null = All, 'unassigned' = no contact, else a contact id.
-  String? _filter;
+  late final Map<String, Contact> _contactsById = {
+    for (final contact in widget.contacts) contact.id: contact,
+  };
+
+  /// Names in each record that still need an answer, by fingerprint.
+  late final Map<String, List<UnresolvedName>> _unresolved;
+
+  /// [_all], [_needsPerson], [_ready], or a contact id.
+  String _filter = _all;
+  String? _editingTitle;
+
+  /// The record and name whose add-contact form is open.
+  (String, String)? _addingName;
   List<CandidateInteraction>? _lastDismissed;
   Timer? _undoTimer;
 
@@ -48,6 +80,11 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
         (a, b) => (b.occurredAt ?? DateTime(0))
             .compareTo(a.occurredAt ?? DateTime(0)),
       );
+    _unresolved = TimeTrackerParser.findUnresolvedNames(
+      _items,
+      contacts: widget.contacts,
+      markers: widget.nameMarkers,
+    );
   }
 
   @override
@@ -56,172 +93,349 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
     super.dispose();
   }
 
-  int get _selectedCount => _items.where((e) => e.selected).length;
+  List<Contact> _peopleIn(CandidateInteraction item) => [
+        for (final id in item.matchedContactIds)
+          if (_contactsById[id] case final contact?) contact,
+      ];
 
-  int get _unassignedCount =>
-      _items.where((e) => e.matchedContactIds.isEmpty).length;
+  List<UnresolvedName> _openNames(CandidateInteraction item) =>
+      _unresolved[item.fingerprint] ?? const [];
 
-  List<CandidateInteraction> get _filteredItems {
-    if (_filter == null) return _items;
-    if (_filter == 'unassigned') {
-      return _items.where((e) => e.matchedContactIds.isEmpty).toList();
+  bool _matchesFilter(CandidateInteraction item, String filter) {
+    final needsPerson = _peopleIn(item).isEmpty || _openNames(item).isNotEmpty;
+    return switch (filter) {
+      _all => true,
+      _needsPerson => needsPerson,
+      _ready => !needsPerson && item.possibleDuplicateOf == null,
+      _ => item.matchedContactIds.contains(filter),
+    };
+  }
+
+  /// Remembers the people of [item] once none of its names are open anymore.
+  Future<void> _confirmPeople(CandidateInteraction item) async {
+    final people = _peopleIn(item);
+    if (people.isEmpty || _openNames(item).isNotEmpty) return;
+    item.matchedContactIds = [for (final contact in people) contact.id];
+    try {
+      await widget.onPeopleConfirmed?.call(item);
+    } catch (e) {
+      debugPrint('Error storing confirmed people: $e');
+      if (mounted) {
+        CrispToast.show(context, 'Could not remember who you were with');
+      }
     }
-    return _items.where((e) => e.matchedContactIds.contains(_filter)).toList();
+  }
+
+  void _linkPerson(CandidateInteraction item, UnresolvedName name, String id) {
+    setState(() {
+      if (!item.matchedContactIds.contains(id)) item.matchedContactIds.add(id);
+      _openNames(item).remove(name);
+    });
+    unawaited(_confirmPeople(item));
+  }
+
+  /// Links a just-added contact to every record that names them as [name].
+  /// Returns how many records that were.
+  int _linkNewContact(Contact contact, String name) {
+    _contactsById[contact.id] = contact;
+    var linked = 0;
+    for (final item in _items) {
+      final match = _openNames(item)
+          .where((n) => n.isNew && n.text.toLowerCase() == name.toLowerCase())
+          .firstOrNull;
+      if (match == null) continue;
+      _linkPerson(item, match, contact.id);
+      linked++;
+    }
+    return linked;
+  }
+
+  Future<void> _pickPeople(CandidateInteraction item) async {
+    final newName = _openNames(item).where((n) => n.isNew).firstOrNull?.text;
+    final ids = await ContactMultiSelect.show(
+      context,
+      contacts: _contactsById.values.toList(),
+      initialSelectedIds: item.matchedContactIds.toSet(),
+      subtitle: item.summary,
+      suggestedName: newName,
+      onContactCreated: (contact) => setState(
+        () => _linkNewContact(contact, contact.displayName),
+      ),
+    );
+    if (ids == null || !mounted) return;
+    setState(() {
+      item.matchedContactIds = ids;
+      _unresolved[item.fingerprint] = [];
+      _addingName = null;
+    });
+    unawaited(_confirmPeople(item));
+  }
+
+  void _save(List<CandidateInteraction> items) {
+    for (final item in items) {
+      item.matchedContactIds = [for (final c in _peopleIn(item)) c.id];
+    }
+    widget.onConfirm(items);
+    final saved = items.map((e) => e.fingerprint).toSet();
+    setState(() {
+      _items.removeWhere((e) => saved.contains(e.fingerprint));
+      _resetEmptyPersonFilter();
+    });
+    if (_items.isEmpty) Navigator.of(context).maybePop();
+  }
+
+  /// A person's filter disappears with their last record.
+  void _resetEmptyPersonFilter() {
+    if (_filter == _needsPerson || _filter == _ready) return;
+    if (!_items.any((e) => _matchesFilter(e, _filter))) _filter = _all;
+  }
+
+  Future<bool> _confirm({
+    required String title,
+    required String message,
+    required String action,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true && mounted;
+  }
+
+  Future<void> _saveReady(List<CandidateInteraction> items) async {
+    final confirmed = await _confirm(
+      title: 'Save ${_records(items.length)}?',
+      message: 'They will be added to your interaction history.',
+      action: 'Save',
+    );
+    if (confirmed) _save(items);
+  }
+
+  Future<void> _skipAll(List<CandidateInteraction> items) async {
+    final confirmed = await _confirm(
+      title: 'Skip ${_records(items.length)}?',
+      message: 'They will not be suggested again.',
+      action: 'Skip',
+    );
+    if (confirmed) await _dismissItems(items);
+  }
+
+  void _close() {
+    widget.onDismiss?.call();
+    Navigator.of(context).maybePop();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final dateFormat = DateFormat('MMM d, yyyy  h:mm a');
+    final mediaQuery = MediaQuery.of(context);
+    final visible = _items.where((e) => _matchesFilter(e, _filter)).toList();
+    final keyboardOpen = mediaQuery.viewInsets.bottom > 0;
 
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.85,
-      ),
-      child: Stack(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+    return Padding(
+      padding: EdgeInsets.only(bottom: mediaQuery.viewInsets.bottom),
+      child: SizedBox(
+        height: mediaQuery.size.height * 0.9,
+        child: Stack(
+          children: [
+            Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Icon(Icons.timer_outlined, color: colorScheme.primary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Time Tracking Staging Queue',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () {
-                        widget.onDismiss?.call();
-                        Navigator.of(context).maybePop();
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Review detected records from your time tracking export before adding to BNPB history.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.secondaryText,
+                _buildHeader(theme),
+                _buildFilters(colorScheme),
+                Divider(height: 1, color: colorScheme.cardBorder),
+                Expanded(
+                  child: ColoredBox(
+                    color: colorScheme.surfaceTint,
+                    child: visible.isEmpty
+                        ? Center(
+                            child: Text(
+                              _items.isEmpty
+                                  ? 'All caught up'
+                                  : 'No records here',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: colorScheme.secondaryText,
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.all(14),
+                            itemCount: visible.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 12),
+                            itemBuilder: (context, index) =>
+                                _buildCard(visible[index], theme),
+                          ),
                   ),
                 ),
-                const Divider(height: 20),
-                _buildFilterRow(theme),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: _filteredItems.isEmpty
-                      ? Center(
-                          child: Text(
-                            _items.isEmpty
-                                ? 'No records left to review'
-                                : 'No records match this filter',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: colorScheme.secondaryText,
-                            ),
-                          ),
-                        )
-                      : ListView.separated(
-                          shrinkWrap: true,
-                          itemCount: _filteredItems.length,
-                          separatorBuilder: (_, __) => const Divider(height: 1),
-                          itemBuilder: (context, index) {
-                            final item = _filteredItems[index];
-                            return _buildCandidateTile(
-                              item,
-                              dateFormat,
-                              theme,
-                            );
-                          },
-                        ),
+                if (!keyboardOpen) _buildBulkAction(visible, theme),
+              ],
+            ),
+            if (_lastDismissed != null)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 88,
+                child: _buildUndoSnackBar(theme),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 8, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Review ${_records(_items.length)}',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    TextButton.icon(
-                      icon: const Icon(Icons.clear_all, size: 18),
-                      label: const Text('Dismiss all unassigned'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: theme.colorScheme.secondaryText,
-                      ),
-                      onPressed: _unassignedCount > 0
-                          ? _confirmDismissAllUnassigned
-                          : null,
-                    ),
-                    const Spacer(),
-                  ],
-                ),
-                Row(
-                  children: [
-                    TextButton(
-                      onPressed: () {
-                        widget.onDismiss?.call();
-                        Navigator.of(context).maybePop();
-                      },
-                      child: const Text('Later'),
-                    ),
-                    const Spacer(),
-                    ElevatedButton(
-                      onPressed:
-                          _selectedCount > 0 ? _confirmImportSelected : null,
-                      child: Text('Import $_selectedCount Selected'),
-                    ),
-                  ],
+                Text(
+                  'Nothing is saved until you say so.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.secondaryText,
+                  ),
                 ),
               ],
             ),
           ),
-          if (_lastDismissed != null)
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 16,
-              child: _buildUndoSnackBar(theme),
+          TextButton(onPressed: _close, child: const Text('Later')),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilters(ColorScheme colorScheme) {
+    // Counted in one pass: the queue can hold thousands of records.
+    final counts = {_all: _items.length, _needsPerson: 0, _ready: 0};
+    final people = <Contact>{};
+    for (final item in _items) {
+      for (final filter in [
+        if (_matchesFilter(item, _needsPerson)) _needsPerson,
+        if (_matchesFilter(item, _ready)) _ready,
+        for (final contact in _peopleIn(item)) contact.id,
+      ]) {
+        counts[filter] = (counts[filter] ?? 0) + 1;
+      }
+      people.addAll(_peopleIn(item));
+    }
+    final filters = [
+      (_all, 'All'),
+      (_needsPerson, 'Needs a person'),
+      (_ready, 'Ready'),
+      for (final contact in people) (contact.id, contact.displayName),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(20, 0, 12, 6),
+      child: Row(
+        children: [
+          for (final (filter, label) in filters)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text('$label ${counts[filter]}'),
+                selected: _filter == filter,
+                showCheckmark: false,
+                selectedColor: colorScheme.greenTint,
+                labelStyle: TextStyle(
+                  color: _filter == filter
+                      ? colorScheme.primary
+                      : colorScheme.secondaryText,
+                  fontWeight: FontWeight.w600,
+                ),
+                shape: const StadiumBorder(),
+                onSelected: (_) => setState(() => _filter = filter),
+              ),
             ),
         ],
       ),
     );
   }
 
+  /// Saves everything ready in the current filter, or skips everything that
+  /// still needs a person when that is the filter.
+  Widget _buildBulkAction(List<CandidateInteraction> visible, ThemeData theme) {
+    final skip = _filter == _needsPerson;
+    final items = skip
+        ? visible
+        : visible.where((e) => _matchesFilter(e, _ready)).toList();
+    if (items.isEmpty) return const SizedBox.shrink();
+    final style = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(double.infinity, 50)),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+      ),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: theme.colorScheme.cardBorder)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+          child: skip
+              ? OutlinedButton(
+                  style: style,
+                  onPressed: () => _skipAll(items),
+                  child: Text('Skip all ${items.length}'),
+                )
+              : FilledButton(
+                  style: style,
+                  onPressed: () => _saveReady(items),
+                  child: Text('Save ${items.length} ready to history'),
+                ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildUndoSnackBar(ThemeData theme) {
-    final dismissedCount = _lastDismissed?.length ?? 0;
-    final message = dismissedCount == 1
-        ? 'Record dismissed'
-        : '$dismissedCount records dismissed';
+    final count = _lastDismissed?.length ?? 0;
     return Material(
-      elevation: 6,
-      color: theme.colorScheme.inverseSurface,
-      borderRadius: BorderRadius.circular(12),
+      color: theme.colorScheme.aiCardBg,
+      borderRadius: BorderRadius.circular(20),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        padding: const EdgeInsets.fromLTRB(18, 4, 8, 4),
         child: Row(
           children: [
             Expanded(
               child: Text(
-                message,
+                '${_records(count)} skipped',
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onInverseSurface,
+                  color: Colors.white,
                 ),
               ),
             ),
             TextButton(
               onPressed: _undoLastDismiss,
-              child: Text(
-                'UNDO',
-                style: TextStyle(
-                  color: theme.colorScheme.onInverseSurface,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              child: const Text('Undo'),
             ),
           ],
         ),
@@ -229,189 +443,134 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
     );
   }
 
-  Widget _buildFilterRow(ThemeData theme) {
-    final contacts = widget.contacts;
-    // Contacts that actually appear in the queue.
-    final matchedIds = <String>{
-      for (final item in _items) ...item.matchedContactIds,
-    };
-    final relevantContacts =
-        contacts.where((c) => matchedIds.contains(c.id)).toList();
-
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          _filterChip(
-            label: 'All (${_items.length})',
-            selected: _filter == null,
-            onSelected: () => setState(() => _filter = null),
-          ),
-          _filterChip(
-            label: 'Unassigned',
-            selected: _filter == 'unassigned',
-            onSelected: () => setState(() => _filter = 'unassigned'),
-          ),
-          for (final contact in relevantContacts)
-            _filterChip(
-              label: contact.fullName.isNotEmpty
-                  ? contact.fullName
-                  : contact.firstName,
-              selected: _filter == contact.id,
-              onSelected: () => setState(() => _filter = contact.id),
-            ),
-        ],
-      ),
+  Widget _buildCard(CandidateInteraction item, ThemeData theme) {
+    final colorScheme = theme.colorScheme;
+    final people = _peopleIn(item);
+    final openNames = _openNames(item);
+    final isEditing = _editingTitle == item.fingerprint;
+    final quiet = TextButton.styleFrom(
+      foregroundColor: colorScheme.secondaryText,
     );
-  }
 
-  Widget _filterChip({
-    required String label,
-    required bool selected,
-    required VoidCallback onSelected,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: FilterChip(
-        label: Text(label, style: const TextStyle(fontSize: 12)),
-        selected: selected,
-        onSelected: (_) => onSelected(),
-      ),
-    );
-  }
-
-  Widget _buildCandidateTile(
-    CandidateInteraction item,
-    DateFormat dateFormat,
-    ThemeData theme,
-  ) {
-    // Find matched contact names
-    final matchedContacts = widget.contacts
-        .where((c) => item.matchedContactIds.contains(c.id))
-        .toList();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return Card(
+      key: ValueKey(item.fingerprint),
+      margin: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Checkbox(
-            value: item.selected,
-            onChanged: (val) {
-              setState(() {
-                item.selected = val ?? false;
-              });
-            },
-          ),
-          Expanded(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (isEditing)
+                  _TitleField(
+                    initialTitle: item.summary,
+                    onDone: (title) {
+                      setState(() {
+                        if (title.isNotEmpty) item.summary = title;
+                        _editingTitle = null;
+                      });
+                      unawaited(_confirmPeople(item));
+                    },
+                  )
+                else
+                  Text(
+                    item.summary,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    _dateFormat.format(item.occurredAt ?? DateTime(0)),
+                    if (item.durationMinutes case final minutes?)
+                      '$minutes min',
+                  ].join(' \u00b7 '),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.secondaryText,
+                  ),
+                ),
+                if (people.isNotEmpty)
+                  Wrap(
+                    spacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final contact in people)
+                        Chip(
+                          avatar: ContactAvatar(contact: contact, radius: 10),
+                          label: Text(contact.displayName),
+                        ),
+                      TextButton(
+                        onPressed: () => _pickPeople(item),
+                        child: const Text('Change people'),
+                      ),
+                    ],
+                  ),
+                if (item.possibleDuplicateOf != null)
+                  _buildNotice(
+                    'You may have saved this already. '
+                    '${item.duplicateReason ?? ''}',
+                    theme,
+                  ),
+                for (final name in openNames)
+                  _buildOpenName(item, name, theme, alone: people.isEmpty),
+                if (people.isEmpty && openNames.isEmpty)
+                  _buildQuestion(
+                    theme,
+                    text: 'No name found in this record.',
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => _pickPeople(item),
+                        child: const Text('Choose who you were with'),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: colorScheme.hairline),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: Text(
-                        item.summary,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                    TextButton(
+                      style: quiet,
+                      onPressed: () => _dismissItems([item]),
+                      child: const Text('Skip'),
+                    ),
+                    if (!isEditing)
+                      TextButton(
+                        style: quiet,
+                        onPressed: () => setState(
+                          () => _editingTitle = item.fingerprint,
                         ),
+                        child: const Text('Edit title'),
                       ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      tooltip: 'Edit summary',
-                      onPressed: () => _editCandidate(item),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.check_circle_outline, size: 18),
-                      tooltip: 'Import this item',
-                      onPressed: () => _commitSingle(item),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.remove_circle_outline, size: 18),
-                      tooltip: 'Dismiss this item',
-                      onPressed: () => _dismissCandidate(item),
-                    ),
                   ],
                 ),
-                Text(
-                  '${dateFormat.format(item.occurredAt ?? DateTime(0))} (${item.durationMinutes ?? 0}m)',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.secondaryText,
-                  ),
-                ),
-                if (item.possibleDuplicateOf != null) ...[
-                  const SizedBox(height: 4),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.amber.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: Colors.amber.shade700,
-                        width: 0.8,
+                if (people.isNotEmpty)
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: colorScheme.greenTint,
+                      foregroundColor: colorScheme.primary,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
                       ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          size: 14,
-                          color: Colors.amber.shade800,
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            item.duplicateReason ??
-                                'Possible duplicate of existing interaction',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Colors.amber.shade900,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ],
+                    onPressed: () => _save([item]),
+                    child: Text(
+                      item.possibleDuplicateOf == null
+                          ? 'Save to history'
+                          : 'Save anyway',
                     ),
                   ),
-                ],
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final contact in matchedContacts)
-                      Chip(
-                        label: Text(
-                          contact.fullName.isNotEmpty
-                              ? contact.fullName
-                              : contact.firstName,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        avatar: const CircleAvatar(
-                          radius: 10,
-                          child: Icon(Icons.person, size: 12),
-                        ),
-                        deleteIcon: const Icon(Icons.close, size: 14),
-                        onDeleted: () {
-                          setState(() {
-                            item.matchedContactIds.remove(contact.id);
-                          });
-                        },
-                      ),
-                    ActionChip(
-                      label: const Text(
-                        '+ Add Contact',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      onPressed: () => _pickContact(item),
-                    ),
-                  ],
-                ),
               ],
             ),
           ),
@@ -420,118 +579,175 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
     );
   }
 
-  Future<void> _editCandidate(CandidateInteraction item) async {
-    final controller = TextEditingController(text: item.summary);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit Summary'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(labelText: 'Summary'),
-          autofocus: true,
+  Widget _buildNotice(String text, ThemeData theme) {
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.dangerTint,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: theme.colorScheme.dangerBorder),
+      ),
+      child: Text(text.trim(), style: theme.textTheme.bodySmall),
+    );
+  }
+
+  Widget _buildQuestion(
+    ThemeData theme, {
+    required String text,
+    required List<Widget> children,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceTint,
+        borderRadius: BorderRadius.circular(13),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            text,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOpenName(
+    CandidateInteraction item,
+    UnresolvedName name,
+    ThemeData theme, {
+    required bool alone,
+  }) {
+    if (!name.isNew) {
+      final options = [
+        for (final id in name.contactIds)
+          if (_contactsById[id] case final contact?) contact,
+      ]..sort((a, b) => _lastSeen(b).compareTo(_lastSeen(a)));
+      return _buildQuestion(
+        theme,
+        text: 'Which ${name.text}?',
+        children: [
+          for (final contact in options.take(4))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _buildOption(
+                contact,
+                theme,
+                onTap: () => _linkPerson(item, name, contact.id),
+              ),
+            ),
+          TextButton(
+            onPressed: () => _pickPeople(item),
+            child: const Text('Someone else'),
+          ),
+        ],
+      );
+    }
+
+    final key = (item.fingerprint, name.text);
+    if (_addingName == key) {
+      final others = _items
+          .where(
+            (other) =>
+                other != item &&
+                _openNames(other).any(
+                  (n) =>
+                      n.isNew &&
+                      n.text.toLowerCase() == name.text.toLowerCase(),
+                ),
+          )
+          .length;
+      return _buildQuestion(
+        theme,
+        text: 'New contact',
+        children: [
+          _NewContactForm(
+            name: name.text,
+            note: others == 0
+                ? null
+                : 'Also matches ${others == 1 ? '1 other record' : '$others other records'} with this name.',
+            onCancel: () => setState(() => _addingName = null),
+            onCreated: (contact) {
+              final count = _linkNewContact(contact, name.text);
+              setState(() => _addingName = null);
+              CrispToast.show(
+                context,
+                '${contact.displayName} added and matched to ${_records(count)}',
+              );
+            },
+          ),
+        ],
+      );
+    }
+
+    return _buildQuestion(
+      theme,
+      text: '${name.text} isn\u2019t in your contacts yet.',
+      children: [
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(13),
+            ),
+          ),
+          icon: const Icon(Icons.person_add_outlined, size: 20),
+          label: Text('Add ${name.text} to contacts'),
+          onPressed: () => setState(() => _addingName = key),
         ),
-        actions: [
+        if (alone)
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+            onPressed: () => _pickPeople(item),
+            child: const Text('Choose someone else'),
           ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Save'),
-          ),
-        ],
+      ],
+    );
+  }
+
+  static DateTime _lastSeen(Contact contact) =>
+      contact.interactions.firstOrNull?.occurredAt ?? DateTime(0);
+
+  Widget _buildOption(
+    Contact contact,
+    ThemeData theme, {
+    required VoidCallback onTap,
+  }) {
+    final details = [
+      if (contact.location case final location? when location.isNotEmpty)
+        location,
+      if (contact.interactions.isNotEmpty)
+        'last seen ${DateFormat('MMM d, y').format(_lastSeen(contact))}',
+    ].join(' \u00b7 ');
+    return Material(
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(13),
+        side: BorderSide(color: theme.colorScheme.cardBorder),
       ),
-    );
-
-    if (confirmed == true && controller.text.trim().isNotEmpty) {
-      setState(() {
-        item.summary = controller.text.trim();
-      });
-    }
-  }
-
-  Future<void> _pickContact(CandidateInteraction item) async {
-    final selectedIds = await ContactMultiSelect.show(
-      context,
-      contacts: widget.contacts,
-      initialSelectedIds: item.matchedContactIds.toSet(),
-      title: 'Select Attendees',
-    );
-
-    if (selectedIds != null) {
-      setState(() {
-        item.matchedContactIds = selectedIds;
-      });
-    }
-  }
-
-  void _commitSingle(CandidateInteraction item) {
-    widget.onConfirm([item]);
-    setState(() {
-      _items.removeWhere((e) => e.fingerprint == item.fingerprint);
-    });
-    if (_items.isEmpty) {
-      Navigator.of(context).maybePop();
-    }
-  }
-
-  Future<void> _confirmImportSelected() async {
-    final count = _selectedCount;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Import selected?'),
-        content: Text('Add $count record(s) to your BNPB interaction history?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        dense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+        horizontalTitleGap: 10,
+        leading: ContactAvatar(contact: contact, radius: 16),
+        title: Text(
+          contact.displayName,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w700,
           ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Import'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    final confirmedItems = _items.where((e) => e.selected).toList();
-    widget.onConfirm(confirmedItems);
-    Navigator.of(context).maybePop();
-  }
-
-  Future<void> _confirmDismissAllUnassigned() async {
-    final unassigned =
-        _items.where((e) => e.matchedContactIds.isEmpty).toList();
-    if (unassigned.isEmpty) return;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Dismiss unassigned?'),
-        content: Text(
-          'Dismiss ${unassigned.length} record(s) with no contact? '
-          'They will not be suggested again.',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Dismiss'),
-          ),
-        ],
+        subtitle: details.isEmpty ? null : Text(details),
+        onTap: onTap,
       ),
     );
-
-    if (confirmed != true || !mounted) return;
-
-    await _dismissItems(unassigned);
   }
 
   Future<void> _dismissItems(List<CandidateInteraction> items) async {
@@ -541,7 +757,7 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
       await widget.onDismissCandidates?.call(fingerprints);
     } catch (e) {
       if (mounted) {
-        CrispToast.show(context, 'Could not dismiss the record: $e');
+        CrispToast.show(context, 'Could not skip the record: $e');
       }
       return;
     }
@@ -550,15 +766,13 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
       final dismissed = fingerprints.toSet();
       _items.removeWhere((e) => dismissed.contains(e.fingerprint));
       _lastDismissed = items;
+      _resetEmptyPersonFilter();
     });
     _undoTimer?.cancel();
     _undoTimer = Timer(const Duration(seconds: 6), () {
       if (mounted) setState(() => _lastDismissed = null);
     });
   }
-
-  Future<void> _dismissCandidate(CandidateInteraction item) =>
-      _dismissItems([item]);
 
   Future<void> _undoLastDismiss() async {
     final restored = _lastDismissed;
@@ -587,5 +801,147 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
             .compareTo(a.occurredAt ?? DateTime(0)),
       );
     });
+  }
+}
+
+class _TitleField extends StatefulWidget {
+  const _TitleField({required this.initialTitle, required this.onDone});
+
+  final String initialTitle;
+  final ValueChanged<String> onDone;
+
+  @override
+  State<_TitleField> createState() => _TitleFieldState();
+}
+
+class _TitleFieldState extends State<_TitleField> {
+  late final _controller = TextEditingController(text: widget.initialTitle);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _done() => widget.onDone(_controller.text.trim());
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _controller,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Title'),
+            onSubmitted: (_) => _done(),
+          ),
+        ),
+        const SizedBox(width: 8),
+        TextButton(onPressed: _done, child: const Text('Done')),
+      ],
+    );
+  }
+}
+
+/// Adds the person named in a record to the contacts, prefilled from [name].
+class _NewContactForm extends StatefulWidget {
+  const _NewContactForm({
+    required this.name,
+    required this.note,
+    required this.onCancel,
+    required this.onCreated,
+  });
+
+  final String name;
+  final String? note;
+  final VoidCallback onCancel;
+  final ValueChanged<Contact> onCreated;
+
+  @override
+  State<_NewContactForm> createState() => _NewContactFormState();
+}
+
+class _NewContactFormState extends State<_NewContactForm> {
+  late final _first = TextEditingController(text: splitName(widget.name).first);
+  late final _last = TextEditingController(text: splitName(widget.name).last);
+  final _location = TextEditingController();
+  bool _isSaving = false;
+
+  @override
+  void dispose() {
+    _first.dispose();
+    _last.dispose();
+    _location.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _isSaving = true);
+    try {
+      final contact = await createQuickContact(
+        firstName: _first.text,
+        lastName: _last.text,
+        location: _location.text,
+      );
+      if (mounted) widget.onCreated(contact);
+    } catch (e) {
+      debugPrint('Error adding contact from review sheet: $e');
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      CrispToast.show(context, 'Could not add the contact');
+    }
+  }
+
+  Widget _field(TextEditingController controller, String label) => TextField(
+        controller: controller,
+        textCapitalization: TextCapitalization.words,
+        decoration: InputDecoration(labelText: label),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: _field(_first, 'First name')),
+            const SizedBox(width: 10),
+            Expanded(child: _field(_last, 'Last name')),
+          ],
+        ),
+        const SizedBox(height: 10),
+        _field(_location, 'Location (optional)'),
+        if (widget.note != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              widget.note!,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            TextButton(
+              onPressed: _isSaving ? null : widget.onCancel,
+              child: const Text('Cancel'),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: _first,
+                builder: (context, _) => FilledButton(
+                  onPressed:
+                      _isSaving || _first.text.trim().isEmpty ? null : _save,
+                  child: const Text('Add to contacts'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }

@@ -204,6 +204,7 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _showTimeTrackerStagingSheet() async {
     await _timeTrackerSyncService.refreshStagedCandidates(contacts: _contacts);
+    final nameMarkers = await _timeTrackerSyncService.getNameMarkers();
     if (!mounted || _timeTrackerSyncService.stagingQueue.isEmpty) return;
 
     showModalBottomSheet(
@@ -212,6 +213,8 @@ class _HomePageState extends State<HomePage>
       builder: (ctx) => TimeTrackerStagingSheet(
         candidates: _timeTrackerSyncService.stagingQueue,
         contacts: _contacts,
+        nameMarkers: nameMarkers,
+        onPeopleConfirmed: _timeTrackerSyncService.savePeople,
         onDismissCandidates: (fingerprints) =>
             _timeTrackerSyncService.dismissCandidates(fingerprints),
         onRestoreCandidates: (fingerprints) =>
@@ -226,7 +229,9 @@ class _HomePageState extends State<HomePage>
             _fetchContacts(forceRefresh: true);
             CrispToast.show(
               context,
-              'Imported ${confirmed.length} interactions',
+              confirmed.length == 1
+                  ? 'Saved to history'
+                  : 'Saved ${confirmed.length} records to history',
             );
           }
         },

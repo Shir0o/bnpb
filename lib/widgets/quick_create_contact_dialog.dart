@@ -9,6 +9,30 @@ import '../services/backup_service.dart';
 import '../services/contact_service.dart';
 import 'crisp_toast.dart';
 
+/// Saves a new contact with just a name and an optional location.
+Future<Contact> createQuickContact({
+  required String firstName,
+  String lastName = '',
+  String location = '',
+}) async {
+  final contact = Contact(
+    id: const Uuid().v4(),
+    firstName: firstName.trim(),
+    lastName: lastName.trim().isNotEmpty ? lastName.trim() : null,
+    location: location.trim().isNotEmpty ? location.trim() : null,
+  );
+  await DBHelper().insertContact(contact);
+  ContactService().notifyContactsChanged();
+  unawaited(BackupService().exportBackup());
+  return contact;
+}
+
+/// Splits a typed name into a first name and everything after it.
+({String first, String last}) splitName(String name) {
+  final parts = name.trim().split(RegExp(r'\s+'));
+  return (first: parts.first, last: parts.sublist(1).join(' '));
+}
+
 /// A lightweight dialog to quickly create a contact with just First Name,
 /// Last Name, and Location without having to navigate to the full AddContactPage.
 class QuickCreateContactDialog extends StatefulWidget {
@@ -93,21 +117,12 @@ class _QuickCreateContactDialogState extends State<QuickCreateContactDialog> {
 
     setState(() => _isSaving = true);
 
-    final firstName = _firstNameController.text.trim();
-    final lastName = _lastNameController.text.trim();
-    final location = _locationController.text.trim();
-
-    final contact = Contact(
-      id: const Uuid().v4(),
-      firstName: firstName,
-      lastName: lastName.isNotEmpty ? lastName : null,
-      location: location.isNotEmpty ? location : null,
-    );
-
     try {
-      await DBHelper().insertContact(contact);
-      ContactService().notifyContactsChanged();
-      unawaited(BackupService().exportBackup());
+      final contact = await createQuickContact(
+        firstName: _firstNameController.text,
+        lastName: _lastNameController.text,
+        location: _locationController.text,
+      );
 
       if (mounted) {
         CrispToast.show(context, 'Contact created: ${contact.fullName}');
