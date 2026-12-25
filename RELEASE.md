@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.33.1](https://github.com/Shir0o/bnpb/compare/v1.33.0...v1.33.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **privacy:** harden MCP consent framing, redact SQL errors, clarify purge ([#467](https://github.com/Shir0o/bnpb/issues/467)) ([7db5bb5](https://github.com/Shir0o/bnpb/commit/7db5bb51cc0b260fbb42692a6c834bca3f8f93f7))
+
 ## [1.33.0](https://github.com/Shir0o/bnpb/compare/v1.32.0...v1.33.0) (2026-12-25)
 
 
