@@ -214,7 +214,9 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
       await _loadRequests();
     } catch (error) {
       if (!mounted) return;
-      debugPrint('Failed to update prayer note for $id: $error');
+      debugPrint(
+        'Failed to update prayer note for $id: ${error.runtimeType}',
+      );
       CrispToast.show(
         context,
         'Could not save the note. Please try again.',

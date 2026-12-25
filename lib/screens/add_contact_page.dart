@@ -141,15 +141,17 @@ class _AddContactPageState extends State<AddContactPage>
         _resetForm();
         unawaited(_loadSuggestions());
       }
-    } catch (error, stackTrace) {
+    } catch (error) {
       if (!mounted) {
         return;
       }
 
-      CrispToast.show(context, 'Failed to save contact: $error');
+      CrispToast.show(
+        context,
+        'Failed to save contact: ${error.runtimeType}',
+      );
 
-      debugPrint('Failed to save contact: $error');
-      debugPrintStack(stackTrace: stackTrace);
+      debugPrint('Failed to save contact: ${error.runtimeType}');
     } finally {
       if (mounted) {
         setState(() {

@@ -159,9 +159,9 @@ class _MacOSContactDetailsPageState extends State<MacOSContactDetailsPage> {
         Navigator.pop(context, true); // Return true to indicate change
       }
     } catch (e) {
-      debugPrint('Error saving contact: $e');
+      debugPrint('Error saving contact: ${e.runtimeType}');
       if (mounted) {
-        CrispToast.show(context, 'Failed to save: $e');
+        CrispToast.show(context, 'Failed to save: ${e.runtimeType}');
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
