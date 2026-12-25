@@ -4,12 +4,22 @@ import 'package:bnpb/widgets/sync_encryption_flows.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  SyncEncryptionState state(SyncEncryptionStatus status) =>
-      SyncEncryptionState(status);
+  SyncEncryptionState state(
+    SyncEncryptionStatus status, {
+    bool plaintextOptIn = false,
+  }) =>
+      SyncEncryptionState(status, plaintextOptIn: plaintextOptIn);
 
   test('describes each state', () {
     expect(
       syncEncryptionSummary(state(SyncEncryptionStatus.off), const {}),
+      contains('Setup required'),
+    );
+    expect(
+      syncEncryptionSummary(
+        state(SyncEncryptionStatus.off, plaintextOptIn: true),
+        const {},
+      ),
       startsWith('Off'),
     );
     expect(

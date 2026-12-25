@@ -887,54 +887,77 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
   }
 
   Future<void> _confirmSecurePurge() async {
+    final showRemote = _syncType == SyncType.googleDrive && _googleUser != null;
+    var deleteRemote = false;
     final confirmed = await showMacModal<bool>(
       context,
       width: 420,
-      builder: (context) => Padding(
-        padding: const EdgeInsets.all(22),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Purge all data?',
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 18,
-                color: Theme.of(context).colorScheme.error,
-              ),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'This will delete all contacts, interactions, and settings. '
-              'This cannot be undone.',
-            ),
-            const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('Cancel'),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Purge all data?',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 18,
+                  color: Theme.of(context).colorScheme.error,
                 ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Theme.of(context).colorScheme.error,
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'This will delete all contacts, interactions, and settings. '
+                'This cannot be undone.',
+              ),
+              if (showRemote) ...[
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: deleteRemote,
+                  onChanged: (value) =>
+                      setDialogState(() => deleteRemote = value ?? false),
+                  title: const Text(
+                    'Also delete sync files from Google Drive',
                   ),
-                  onPressed: () => Navigator.pop(context, true),
-                  child: const Text('Purge'),
+                  subtitle: const Text(
+                    'Permanently removes every file in the BNPB-Sync folder, '
+                    'including its key file.',
+                  ),
                 ),
               ],
-            ),
-          ],
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.error,
+                    ),
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Purge'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
     if (confirmed == true) {
       setState(() => _isPurging = true);
       await ReminderService().cancelAll();
-      final complete = await _securityService.secureDeleteAllData();
+      final complete = await _securityService.secureDeleteAllData(
+        deleteRemoteSync: deleteRemote,
+      );
       await _loadAll();
       if (!complete && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

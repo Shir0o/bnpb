@@ -33,9 +33,11 @@ access to your information.
 ## Sync & Backups
 BNPB provides options to keep your data safe across devices:
 - **Local Sync and Google Drive Sync:** BNPB exchanges delta files (only what
-  changed) rather than database copies. Sync encryption is optional and stays
-  off until you turn it on in Settings. While it is off, sync files are plain
-  JSON that anyone with access to the sync folder can read.
+  changed) rather than database copies. Sync encryption is required before
+  BNPB imports or exports sync files: while encryption is off, sync is paused.
+  You can explicitly opt in to unencrypted sync in Settings after a warning;
+  while unencrypted sync is on, sync files are plain JSON that anyone with
+  access to the sync folder can read.
 - **Sync encryption:** With sync encryption on, new sync files from updated
   devices are encrypted with AES-256-GCM using a random sync key; run "Encrypt
   existing sync files" to convert older ones. The sync key is kept in the sync
@@ -47,7 +49,8 @@ BNPB provides options to keep your data safe across devices:
   sync file written with it is left. If the sync folder's key changes, a device
   keeps its earlier key, only to read files written under it, until they are
   re-encrypted. A device with the sync key does not import unencrypted sync
-  files.
+  files. Turning encryption off converts existing files back first and records
+  the choice to continue with unencrypted sync.
 - **Recovery:** On a new device or after a reinstall, enter the passphrase or
   the recovery code. If both are lost and no device still has the sync key, the
   encrypted sync copy cannot be recovered; the data on your devices is not
@@ -61,8 +64,9 @@ BNPB provides options to keep your data safe across devices:
   Files written by BNPB 1.25 with the earlier sync passphrase (AES-256-CBC with
   HMAC-SHA256, PBKDF2) can still be read and are converted too.
 - **Google Drive Sync:** Uses a regular visible Drive folder named `BNPB-Sync`
-  (not the App Data Folder), with only the Drive file and read-only scopes
-  needed for that folder. While the app is open in the foreground, BNPB checks
+  (not the App Data Folder). BNPB requests only `drive.file` for that folder;
+  it asks for `drive.readonly` only when you turn on Automatic CSV import in
+  Settings. While the app is open in the foreground, BNPB checks
   that folder and uploads your changes about every 10 seconds so your devices
   stay in step. It never syncs in the background and sends nothing anywhere
   except your own Google Drive.
@@ -77,13 +81,14 @@ BNPB provides options to keep your data safe across devices:
   pruned automatically; “Securely purge all data” removes them on that device.
   A deleted contact's visible history and reminders disappear from the app
   immediately.
-- **Automatic CSV import (optional):** When Google Drive time tracking sync is
-  enabled, BNPB uses `drive.readonly` to read the newest
-  `tempo_records_automatic*.csv` or `stt_records_automatic*.csv` file in your
-  configured time tracking folder (default `Time Track`). It parses only rows
-  tagged `Contact` and stages them for review; the CSV stays in your Google
-  Drive and is not uploaded elsewhere. Staged candidates, raw comments, and
-  decisions sync like other data if sync is enabled.
+- **Automatic CSV import (off by default):** When you turn on Automatic CSV
+  import in Settings, BNPB asks for the `drive.readonly` scope and uses it to
+  read the newest `tempo_records_automatic*.csv` or
+  `stt_records_automatic*.csv` file in your configured time tracking folder
+  (default `Time Track`). It parses only rows tagged `Contact` and stages them
+  for review; the CSV stays in your Google Drive and is not uploaded elsewhere.
+  Staged candidates, raw comments, and decisions sync like other data if sync
+  is enabled.
 
 ## Local MCP server (optional, macOS)
 - **Off by default.** The local Model Context Protocol server runs only when
@@ -161,15 +166,19 @@ involve an external model.
 
 ## Deletion & retention
 - The “Securely purge all data” action in Settings overwrites the encrypted 
-  database, removes local backups, clears encryption keys (including the sync
-  key and any earlier sync passphrase), overwrites the sync files in a local
-  sync folder (the shared, passphrase-protected key file is left for your other
+  database, removes local backups, clears encryption keys (including the sync 
+  key and any earlier sync passphrase), overwrites the sync files in a local 
+  sync folder (the shared, passphrase-protected key file is left for your other 
   devices), removes any 
   leftovers from the removed in-app AI features (provider keys, `ai.*` 
   preferences, downloaded model files, and the vector index), and cancels 
-  all scheduled notifications. If the AI connector is on, it is turned off and
-  its published copy erased; when it cannot be reached, BNPB says the purge is
-  not complete so you can try again.
+  all scheduled notifications. When Google Drive sync is signed in, the purge 
+  dialog also offers "Also delete sync files from Google Drive" (off by default) 
+  to permanently delete every file in the BNPB-Sync folder in your Google Drive 
+  and sign out of Google; if that remote delete fails, BNPB reports the purge 
+  as not complete while local data is still removed. If the AI connector is on, 
+  it is turned off and its published copy erased; when it cannot be reached, 
+  BNPB says the purge is not complete so you can try again.
 - Deleting a contact hides the contact and its associated history and
   reminders immediately; the records remain only as soft-delete tombstones
   for sync until “Securely purge all data” removes them.

@@ -14,10 +14,17 @@ class MockGoogleSignIn extends Mock implements GoogleSignIn {}
 
 class MockGoogleSignInAccount extends Mock implements GoogleSignInAccount {}
 
+class MockGoogleSignInAuthorizationClient extends Mock
+    implements GoogleSignInAuthorizationClient {}
+
 void main() {
   late MockGoogleSignIn mockGoogleSignIn;
   late MockGoogleSignInAccount mockAccount;
   late GoogleDriveService service;
+
+  setUpAll(() {
+    registerFallbackValue(<String>[]);
+  });
 
   setUp(() {
     mockGoogleSignIn = MockGoogleSignIn();
@@ -554,6 +561,59 @@ void main() {
       );
     });
 
+    test(
+        'deleting all sync files removes every file in BNPB-Sync without '
+        'creating it', () async {
+      final deletedIds = <String>[];
+      final folderQueries = <String>[];
+      service.setDriveApiForTest(
+        drive.DriveApi(
+          MockClient((request) async {
+            if (request.method == 'DELETE') {
+              deletedIds.add(request.url.pathSegments.last);
+              return http.Response('', 204);
+            }
+            final query = request.url.queryParameters['q'] ?? '';
+            if (query.contains('mimeType')) {
+              folderQueries.add(query);
+              return jsonResponse({
+                'files': [
+                  {'id': 'folder1', 'name': 'BNPB-Sync'},
+                ],
+              });
+            }
+            return jsonResponse({
+              'files': [
+                {'id': 'f1', 'name': 'a_1_data.enc'},
+                {'id': 'f2', 'name': 'bnpb-sync-key.json'},
+              ],
+            });
+          }),
+        ),
+      );
+
+      final deleted = await service.deleteSyncFolderFiles();
+
+      expect(deleted, 2);
+      expect(deletedIds, unorderedEquals(['f1', 'f2']));
+      expect(folderQueries.single, contains("'me' in owners"));
+    });
+
+    test('deleting sync files leaves a missing folder missing', () async {
+      var created = false;
+      service.setDriveApiForTest(
+        drive.DriveApi(
+          MockClient((request) async {
+            if (request.method != 'GET') created = true;
+            return jsonResponse({'files': []});
+          }),
+        ),
+      );
+
+      expect(await service.deleteSyncFolderFiles(), 0);
+      expect(created, isFalse);
+    });
+
     test('looks up the sync folder again after a 404 for it', () async {
       var folderId = 'folder1';
       service.setDriveApiForTest(
@@ -575,6 +635,83 @@ void main() {
 
       expect(folderLookups, 2);
       expect(listRequests.last['q'], startsWith("'folder2' in parents"));
+    });
+  });
+
+  group('GoogleDriveService Drive scopes', () {
+    late MockGoogleSignInAuthorizationClient authClient;
+    late List<List<String>> scopeRequests;
+
+    setUp(() async {
+      authClient = MockGoogleSignInAuthorizationClient();
+      scopeRequests = [];
+      when(() => mockAccount.email).thenReturn('user@example.com');
+      when(() => mockAccount.authorizationClient).thenReturn(authClient);
+      when(() => mockGoogleSignIn.attemptLightweightAuthentication())
+          .thenAnswer((_) async => mockAccount as GoogleSignInAccount?);
+      SharedPreferences.setMockInitialValues({'google_has_signed_in': true});
+      service = GoogleDriveService.testHarness(googleSignIn: mockGoogleSignIn);
+      await service.currentUser;
+
+      when(() => authClient.authorizationForScopes(any()))
+          .thenAnswer((invocation) async {
+        scopeRequests.add(
+          List<String>.from(invocation.positionalArguments.first as List),
+        );
+        return null;
+      });
+      when(() => authClient.authorizeScopes(any()))
+          .thenAnswer((invocation) async {
+        scopeRequests.add(
+          List<String>.from(invocation.positionalArguments.first as List),
+        );
+        return const GoogleSignInClientAuthorization(accessToken: 'token');
+      });
+    });
+
+    test('default Drive authorization asks only for drive.file', () async {
+      expect(await service.requestDrivePermissions(), isTrue);
+
+      expect(scopeRequests, [
+        [drive.DriveApi.driveFileScope],
+        [drive.DriveApi.driveFileScope],
+      ]);
+      expect(
+        scopeRequests.expand((s) => s),
+        isNot(contains(drive.DriveApi.driveReadonlyScope)),
+      );
+    });
+
+    test('CSV import authorization adds drive.readonly when requested',
+        () async {
+      expect(await service.requestDrivePermissions(csvImport: true), isTrue);
+
+      expect(scopeRequests.last, [
+        drive.DriveApi.driveFileScope,
+        drive.DriveApi.driveReadonlyScope,
+      ]);
+    });
+
+    test(
+        'CSV reads request drive.readonly instead of silently using sync scope',
+        () async {
+      await expectLater(
+        service.findLatestFileInFolder(folderName: 'Time track'),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            contains('Not authorized for Google Drive scopes'),
+          ),
+        ),
+      );
+
+      expect(scopeRequests, [
+        [
+          drive.DriveApi.driveFileScope,
+          drive.DriveApi.driveReadonlyScope,
+        ],
+      ]);
     });
   });
 }

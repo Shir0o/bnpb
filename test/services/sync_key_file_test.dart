@@ -484,10 +484,21 @@ void main() {
   });
 
   group('resolve', () {
-    test('no key file and no key is off', () async {
+    test('no key file and no key pauses until encryption or plaintext opt-in',
+        () async {
       final state = await service.resolve(folder);
       expect(state.status, SyncEncryptionStatus.off);
-      expect(state.paused, isFalse);
+      expect(state.setupRequired, isTrue);
+      expect(state.paused, isTrue);
+
+      SharedPreferences.setMockInitialValues({
+        SyncEncryptionService.plaintextSyncPref: true,
+      });
+      final optedIn = await newService().resolve(folder);
+      expect(optedIn.status, SyncEncryptionStatus.off);
+      expect(optedIn.setupRequired, isFalse);
+      expect(optedIn.paused, isFalse);
+      expect(optedIn.marker, isNot(state.marker));
     });
 
     test('a stored v1 passphrase without a key file is legacy v1', () async {

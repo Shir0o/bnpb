@@ -57,6 +57,10 @@ class SyncEncryptionState {
 
   final bool folderHasRecoveryCode;
 
+  /// Whether the user explicitly agreed that sync may run without encryption
+  /// while [status] is [SyncEncryptionStatus.off].
+  final bool plaintextOptIn;
+
   /// Earlier keys this device used: files under them can still be read.
   final List<SyncKey> retiredKeys;
 
@@ -66,8 +70,13 @@ class SyncEncryptionState {
     this.legacyPassphrase,
     this.folderKeyId,
     this.folderHasRecoveryCode = false,
+    this.plaintextOptIn = false,
     this.retiredKeys = const [],
   });
+
+  /// Encryption is off and the user has not chosen to sync unencrypted yet.
+  bool get setupRequired =>
+      status == SyncEncryptionStatus.off && !plaintextOptIn;
 
   /// The file formats this build reads: delta format v2 and key file v1.
   /// Part of [marker], so files skipped as "needs a newer app" are retried
@@ -83,12 +92,14 @@ class SyncEncryptionState {
         SyncEncryptionStatus.needsNewerApp =>
           true,
         SyncEncryptionStatus.keyFileMissing => key == null,
+        SyncEncryptionStatus.off => !plaintextOptIn,
         _ => false,
       };
 
   /// Changes whenever files skipped under the old state may now be readable.
   String get marker => [
         status.name,
+        plaintextOptIn ? 'plain' : '',
         key?.keyIdHex ?? folderKeyId ?? '',
         retiredKeys.map((k) => k.keyIdHex).join(','),
         supportedFormats,
@@ -134,6 +145,9 @@ class SyncEncryptionService {
   /// When this device started using its current key, so replacing the key
   /// can re-export everything it exported under the old one.
   static const keySincePref = 'sync_encryption_key_since';
+
+  /// Set only when the user explicitly agreed to sync without encryption.
+  static const plaintextSyncPref = 'sync_plaintext_opt_in';
 
   SyncEncryptionService({
     SyncCryptoRunner? runCrypto,
@@ -276,6 +290,7 @@ class SyncEncryptionService {
     }
     await _security.setSyncKey(key);
     await prefs.setString(knownKeyIdPref, key.keyIdHex);
+    await prefs.remove(plaintextSyncPref);
     if (replacing || previous == null || !prefs.containsKey(keySincePref)) {
       await prefs.setString(
         keySincePref,
@@ -355,7 +370,10 @@ class SyncEncryptionService {
           legacyPassphrase: legacy,
         );
       }
-      return const SyncEncryptionState(SyncEncryptionStatus.off);
+      return SyncEncryptionState(
+        SyncEncryptionStatus.off,
+        plaintextOptIn: prefs.getBool(plaintextSyncPref) ?? false,
+      );
     }
 
     final winner = files.first.$2;

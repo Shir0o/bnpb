@@ -135,6 +135,41 @@ void main() {
     expect(find.text('Unencrypted files written later'), findsNothing);
   });
 
+  testWidgets('off state offers encryption setup or explicit plaintext opt-in',
+      (tester) async {
+    final service = MockSyncService();
+    when(() => service.refreshEncryptionState())
+        .thenAnswer((_) async => const SyncEncryptionState(
+              SyncEncryptionStatus.off,
+            ));
+    when(() => service.allowPlaintextSync()).thenAnswer((_) async {});
+
+    await _openFlow(tester, service);
+
+    expect(find.text('Set up sync encryption'), findsOneWidget);
+    expect(find.text('Turn on encryption'), findsOneWidget);
+    expect(find.text('Sync without encryption'), findsOneWidget);
+
+    await tester.tap(find.text('Sync without encryption'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sync without encryption?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    verifyNever(() => service.allowPlaintextSync());
+
+    await tester.tap(find.text('Open sync encryption'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sync without encryption'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use unencrypted sync'));
+    await tester.pumpAndSettle();
+
+    verify(() => service.allowPlaintextSync()).called(1);
+    expect(find.textContaining('without encryption'), findsWidgets);
+    await _drainToasts(tester);
+  });
+
   testWidgets('unknown-key warning enables only after confirmation',
       (tester) async {
     final service = MockSyncService();
@@ -156,6 +191,8 @@ void main() {
     });
 
     await _openFlow(tester, service);
+    await tester.tap(find.text('Turn on encryption'));
+    await tester.pumpAndSettle();
     final fields = find.byType(TextField);
     await tester.enterText(fields.at(0), 'a long shared sync passphrase');
     await tester.enterText(fields.at(1), 'a long shared sync passphrase');
@@ -198,6 +235,8 @@ void main() {
         )).thenThrow(const SyncUnknownEncryptedFilesException(1));
 
     await _openFlow(tester, service);
+    await tester.tap(find.text('Turn on encryption'));
+    await tester.pumpAndSettle();
     final fields = find.byType(TextField);
     await tester.enterText(fields.at(0), 'a long shared sync passphrase');
     await tester.enterText(fields.at(1), 'a long shared sync passphrase');

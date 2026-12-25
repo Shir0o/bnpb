@@ -16,10 +16,18 @@ class GoogleDriveService {
   factory GoogleDriveService() => _testOverride ?? _instance;
 
   static const String _prefKeyHasSignedIn = 'google_has_signed_in';
-  static const List<String> _scopes = [
+
+  /// Scopes needed for sync: only files BNPB creates or opens itself.
+  static const List<String> syncScopes = [drive.DriveApi.driveFileScope];
+
+  /// Scopes needed for Automatic CSV import, which reads a file another app
+  /// wrote in the user's Drive.
+  static const List<String> csvImportScopes = [
     drive.DriveApi.driveFileScope,
     drive.DriveApi.driveReadonlyScope,
   ];
+
+  bool _apiHasCsvScope = false;
 
   final GoogleSignIn _googleSignIn;
 
@@ -89,6 +97,8 @@ class GoogleDriveService {
   @visibleForTesting
   void setDriveApiForTest(drive.DriveApi api) {
     _driveApi = api;
+    // The injected client stands in for every scope the test asks for.
+    _apiHasCsvScope = true;
   }
 
   /// Returns the latest error message from a sign-in attempt.
@@ -102,6 +112,7 @@ class GoogleDriveService {
       } else if (event is GoogleSignInAuthenticationEventSignOut) {
         _currentUser = null;
         _driveApi = null;
+        _apiHasCsvScope = false;
         _folderIds.clear();
         _userController.add(null);
       }
@@ -209,6 +220,7 @@ class GoogleDriveService {
       // In v7.0.0, signIn is replaced by authenticate
       _currentUser = await _googleSignIn.authenticate();
       _driveApi = null;
+      _apiHasCsvScope = false;
 
       if (_currentUser != null) {
         _hasPreviouslySignedIn = true;
@@ -244,6 +256,7 @@ class GoogleDriveService {
     await _googleSignIn.signOut();
     _currentUser = null;
     _driveApi = null;
+    _apiHasCsvScope = false;
     _folderIds.clear();
 
     _hasPreviouslySignedIn = false;
@@ -274,9 +287,15 @@ class GoogleDriveService {
   }
 
   /// Requests Drive scope authorization interactively if needed.
-  Future<bool> requestDrivePermissions() async {
+  /// Pass [csvImport] to ask for the read-only scope Automatic CSV import
+  /// needs; sync-only access asks for `drive.file` alone.
+  Future<bool> requestDrivePermissions({bool csvImport = false}) async {
     try {
-      await _ensureApiInitialized(force: true, interactive: true);
+      await _ensureApiInitialized(
+        force: true,
+        interactive: true,
+        csvImport: csvImport,
+      );
       return true;
     } catch (e) {
       if (kDebugMode) {
@@ -292,7 +311,9 @@ class GoogleDriveService {
   Future<void> _ensureApiInitialized({
     bool force = false,
     bool interactive = false,
+    bool csvImport = false,
   }) async {
+    final scopes = csvImport ? csvImportScopes : syncScopes;
     if (!await _hasConnectivity()) {
       throw Exception('No internet connection');
     }
@@ -302,7 +323,7 @@ class GoogleDriveService {
       try {
         // Just verify we still have an authenticated user/client
         final user = await currentUser;
-        if (user != null) {
+        if (user != null && (!csvImport || _apiHasCsvScope)) {
           return; // Still good
         }
       } catch (_) {
@@ -317,22 +338,24 @@ class GoogleDriveService {
       try {
         // In v7.0.0, we use authorizationClient to get authorization for scopes
         var auth = await user.authorizationClient.authorizationForScopes(
-          _scopes,
+          scopes,
         );
 
         if (auth == null) {
           if (force || interactive) {
-            auth = await user.authorizationClient.authorizeScopes(_scopes);
+            auth = await user.authorizationClient.authorizeScopes(scopes);
           } else {
             throw Exception('Not authorized for Google Drive scopes');
           }
         }
 
         // Use extension authClient(scopes: ...) from extension_google_sign_in_as_googleapis_auth
-        final authClient = auth.authClient(scopes: _scopes);
+        final authClient = auth.authClient(scopes: scopes);
         _driveApi = drive.DriveApi(authClient);
+        _apiHasCsvScope = csvImport;
       } catch (e) {
         _driveApi = null;
+        _apiHasCsvScope = false;
         if (kDebugMode) {
           print('Error getting authenticated client: $e');
         }
@@ -340,14 +363,18 @@ class GoogleDriveService {
       }
     } else {
       _driveApi = null;
+      _apiHasCsvScope = false;
       throw Exception('Not signed in to Google Drive (Silent sign-in failed)');
     }
   }
 
   /// Executes a Drive API call with a single retry if it fails due to an invalid token.
-  Future<T> _executeWithRetry<T>(Future<T> Function() action) async {
+  Future<T> _executeWithRetry<T>(
+    Future<T> Function() action, {
+    bool csvImport = false,
+  }) async {
     try {
-      await _ensureApiInitialized();
+      await _ensureApiInitialized(csvImport: csvImport);
       return await action();
     } catch (e) {
       final errorStr = e.toString();
@@ -358,7 +385,7 @@ class GoogleDriveService {
           print('Drive API call failed with auth error, retrying: $e');
         }
         // Force re-initialization of API client
-        await _ensureApiInitialized(force: true);
+        await _ensureApiInitialized(force: true, csvImport: csvImport);
         return await action();
       }
       rethrow;
@@ -509,6 +536,49 @@ class GoogleDriveService {
     }
   }
 
+  /// Permanently deletes every file in the [folderName] sync folder,
+  /// including its sync key file. Returns how many files were deleted.
+  /// Never creates the folder; a missing folder means nothing to delete.
+  Future<int> deleteSyncFolderFiles({
+    String folderName = 'BNPB-Sync',
+  }) async {
+    final escaped = folderName.replaceAll("'", "\\'");
+    final folderId = await _executeWithRetry(() async {
+      final query =
+          "name = '$escaped' and mimeType = 'application/vnd.google-apps.folder' and 'me' in owners and trashed = false";
+      final folderList = await _driveApi!.files
+          .list(q: query, $fields: 'files(id, name)', pageSize: 10)
+          .timeout(const Duration(seconds: 10));
+      return folderList.files?.firstOrNull?.id;
+    });
+    if (folderId == null) return 0;
+
+    final files = <drive.File>[];
+    String? pageToken;
+    do {
+      final fileList = await _executeWithRetry(() async {
+        return await _driveApi!.files
+            .list(
+              q: "'$folderId' in parents and trashed = false",
+              $fields: 'nextPageToken, files(id, name)',
+              pageSize: 1000,
+              pageToken: pageToken,
+            )
+            .timeout(const Duration(seconds: 15));
+      });
+      files.addAll(fileList.files ?? const []);
+      pageToken = fileList.nextPageToken;
+    } while (pageToken != null);
+
+    var deleted = 0;
+    for (final file in files) {
+      if (file.id == null) continue;
+      await deleteFile(file.id!, name: file.name);
+      deleted++;
+    }
+    return deleted;
+  }
+
   Future<List<drive.File>> _listSyncFolder(
     String folderName, {
     DateTime? createdAfter,
@@ -629,7 +699,7 @@ class GoogleDriveService {
         return fileList.files!.first;
       }
       return null;
-    });
+    }, csvImport: true);
   }
 
   /// Lists non-trashed folders accessible in Google Drive (up to 50), ordered by name.
@@ -644,7 +714,7 @@ class GoogleDriveService {
           )
           .timeout(const Duration(seconds: 15));
       return folderList.files ?? [];
-    });
+    }, csvImport: true);
   }
 
   /// Downloads and returns the text content of a file from Drive.
@@ -659,7 +729,7 @@ class GoogleDriveService {
         bytes.addAll(chunk);
       }
       return utf8.decode(bytes, allowMalformed: true);
-    });
+    }, csvImport: true);
   }
 
   /// Downloads a file's bytes from Drive.

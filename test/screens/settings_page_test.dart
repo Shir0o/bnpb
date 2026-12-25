@@ -16,10 +16,14 @@ import 'package:bnpb/models/notification_preference.dart';
 import 'package:bnpb/services/google_drive_service.dart';
 import 'package:bnpb/services/reminder_service.dart';
 import 'package:bnpb/services/security_service.dart';
+import 'package:bnpb/services/time_tracker_sync_service.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../repositories/mock_db_helper.dart';
 
 class MockGoogleDriveService extends Mock implements GoogleDriveService {}
+
+class MockGoogleSignInAccount extends Mock implements GoogleSignInAccount {}
 
 class MockReminderService extends Mock implements ReminderService {}
 
@@ -89,6 +93,7 @@ void main() {
 
   setUpAll(() {
     FlutterSecureStorage.setMockInitialValues({});
+    registerFallbackValue(<String>[]);
   });
 
   setUp(() {
@@ -243,6 +248,148 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Folder: Custom Folder'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'purge dialog offers remote Drive delete only for signed-in Google Drive sync',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({'sync_type': 'googleDrive'});
+      final account = MockGoogleSignInAccount();
+      when(() => account.email).thenReturn('user@example.com');
+      when(() => account.displayName).thenReturn('User');
+      when(() => account.photoUrl).thenReturn(null);
+      when(() => mockGoogleDriveService.currentUser)
+          .thenAnswer((_) async => account);
+      when(() => mockReminderService.cancelAll()).thenAnswer((_) async {});
+      when(
+        () => mockSecurityService.secureDeleteAllData(
+          deleteRemoteSync: any(named: 'deleteRemoteSync'),
+        ),
+      ).thenAnswer((_) async => true);
+
+      await tester.pumpWidget(const MaterialApp(home: SettingsPage()));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      final purgeTile =
+          find.text('Securely purge all data', skipOffstage: false);
+      await tester.scrollUntilVisible(
+        purgeTile,
+        300.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(purgeTile);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Purge all data?'), findsOneWidget);
+      expect(
+        find.text('Also delete sync files from Google Drive'),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isFalse,
+      );
+
+      await tester.tap(find.text('Also delete sync files from Google Drive'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isTrue,
+      );
+
+      await tester.tap(find.widgetWithText(TextButton, 'Purge'));
+      await tester.pumpAndSettle();
+
+      verify(
+        () => mockSecurityService.secureDeleteAllData(deleteRemoteSync: true),
+      ).called(1);
+    },
+  );
+
+  testWidgets(
+    'purge dialog hides remote Drive delete when not signed in to Drive sync',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(const MaterialApp(home: SettingsPage()));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      final purgeTile =
+          find.text('Securely purge all data', skipOffstage: false);
+      await tester.scrollUntilVisible(
+        purgeTile,
+        300.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(purgeTile);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Purge all data?'), findsOneWidget);
+      expect(
+        find.text('Also delete sync files from Google Drive'),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'Automatic CSV import starts off and asks for read-only Drive scope when enabled',
+    (WidgetTester tester) async {
+      final account = MockGoogleSignInAccount();
+      when(() => account.email).thenReturn('user@example.com');
+      when(() => account.displayName).thenReturn('User');
+      when(() => account.photoUrl).thenReturn(null);
+      when(() => mockGoogleDriveService.currentUser)
+          .thenAnswer((_) async => account);
+      when(
+        () => mockGoogleDriveService.requestDrivePermissions(
+          csvImport: any(named: 'csvImport'),
+        ),
+      ).thenAnswer((_) async => true);
+      when(
+        () => mockGoogleDriveService.findLatestFileInFolder(
+          folderName: 'Time track',
+          namePrefixes: TimeTrackerSyncService.exportFilePrefixes,
+        ),
+      ).thenAnswer((_) async => null);
+
+      await tester.pumpWidget(const MaterialApp(home: SettingsPage()));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      final csvTile = find.text('Automatic CSV import', skipOffstage: false);
+      await tester.scrollUntilVisible(
+        csvTile,
+        200.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      final switchFinder = find.descendant(
+        of: find.ancestor(of: csvTile, matching: find.byType(ListTile)),
+        matching: find.byType(CrispSwitch),
+      );
+      expect(tester.widget<CrispSwitch>(switchFinder).value, isFalse);
+
+      await tester.tap(switchFinder);
+      await tester.pumpAndSettle();
+      expect(find.text('Turn on Automatic CSV import?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Turn on'));
+      await tester.pumpAndSettle();
+
+      verify(
+        () => mockGoogleDriveService.requestDrivePermissions(csvImport: true),
+      ).called(1);
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.getBool(TimeTrackerSyncService.csvImportEnabledPref),
+        isTrue,
+      );
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
     },
   );
 
