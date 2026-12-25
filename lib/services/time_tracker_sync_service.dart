@@ -9,6 +9,7 @@ import 'package:bnpb/models/candidate_interaction.dart';
 import 'package:bnpb/models/contact.dart';
 import 'package:bnpb/models/interaction.dart';
 import 'package:bnpb/services/candidate_collision_detector.dart';
+import 'package:bnpb/services/contact_name_resolver.dart';
 import 'package:bnpb/services/google_drive_service.dart';
 import 'package:bnpb/services/time_tracker_parser.dart';
 
@@ -59,12 +60,14 @@ class TimeTrackerSyncService extends ChangeNotifier {
   Future<void> ensureLoaded() => _loadFuture;
 
   /// Re-parses every staged candidate from its raw comment so names the
-  /// parser used to miss get linked. Additive only. Returns how many changed.
+  /// parser used to miss get linked and guessed ones are undone. Returns how
+  /// many changed.
   Future<int> refreshStagedCandidates({required List<Contact> contacts}) async {
     await _loadFuture;
     if (contacts.isEmpty || _stagingQueue.isEmpty) return 0;
 
     final markers = await getNameMarkers();
+    final resolver = ContactNameResolver(contacts);
     var changed = 0;
     for (var i = 0; i < _stagingQueue.length; i++) {
       final item = _stagingQueue[i];
@@ -72,10 +75,14 @@ class TimeTrackerSyncService extends ChangeNotifier {
         item,
         contacts: contacts,
         markers: markers,
+        resolver: resolver,
       );
       if (updated.summary != item.summary ||
           updated.selected != item.selected ||
-          updated.matchedContactIds.length != item.matchedContactIds.length) {
+          !setEquals(
+            updated.matchedContactIds.toSet(),
+            item.matchedContactIds.toSet(),
+          )) {
         _stagingQueue[i] = updated;
         await _dao.updateCandidate(updated);
         changed++;
@@ -265,6 +272,18 @@ class TimeTrackerSyncService extends ChangeNotifier {
     }
   }
 
+  /// Stores the people (and title) the user confirmed for [candidate], so
+  /// they survive closing the review sheet and are never second-guessed.
+  Future<void> savePeople(CandidateInteraction candidate) async {
+    await _dao.stageResolution(
+      fingerprint: candidate.fingerprint,
+      contactIds: candidate.matchedContactIds,
+      summary: candidate.summary,
+    );
+    await _reloadQueue();
+    notifyListeners();
+  }
+
   Future<void> _persistCandidate(CandidateInteraction candidate) async {
     try {
       await _dao.updateCandidate(candidate);
@@ -404,6 +423,7 @@ class TimeTrackerSyncService extends ChangeNotifier {
     }
 
     final markers = await getNameMarkers();
+    final resolver = ContactNameResolver(contacts);
     var fixed = 0;
     for (final interaction in await loadInteractions()) {
       final repaired = TimeTrackerParser.repairLegacyImport(
@@ -411,6 +431,7 @@ class TimeTrackerSyncService extends ChangeNotifier {
         notes: interaction.notes,
         contacts: contacts,
         markers: markers,
+        resolver: resolver,
       );
       if (repaired == null) continue;
 

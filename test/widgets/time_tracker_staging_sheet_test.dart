@@ -1,502 +1,258 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:bnpb/db/db_helper.dart';
 import 'package:bnpb/models/candidate_interaction.dart';
 import 'package:bnpb/models/contact.dart';
+import 'package:bnpb/services/backup_service.dart';
 import 'package:bnpb/widgets/time_tracker_staging_sheet.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+class MockDBHelper extends Mock implements DBHelper {}
+
+class MockBackupService extends Mock implements BackupService {}
 
 void main() {
-  group('TimeTrackerStagingSheet', () {
-    final contacts = [
-      Contact(id: 'c1', firstName: 'Abel', lastName: 'Smith'),
-      Contact(id: 'c2', firstName: 'Benji', lastName: 'Lee'),
-    ];
+  final contacts = [
+    Contact(id: 'c1', firstName: 'Abel', lastName: 'Smith'),
+    Contact(id: 'c2', firstName: 'Benji', lastName: 'Lee'),
+    Contact(id: 'dp', firstName: 'Daniel', lastName: 'Park'),
+    Contact(id: 'dr', firstName: 'Daniel', lastName: 'Ruiz'),
+  ];
 
-    testWidgets('renders candidates and allows selecting / deselecting', (
-      tester,
-    ) async {
-      final candidates = [
-        CandidateInteraction(
-          fingerprint: 'fp1',
-          occurredAt: DateTime(2025, 9, 17, 11, 46),
-          durationMinutes: 60,
-          activityName: 'Lunch',
-          summary: 'Lunch w/ Abel',
-          matchedContactIds: ['c1'],
-          rawComment: 'w/ Abel',
-          selected: true,
-        ),
-        CandidateInteraction(
-          fingerprint: 'fp2',
-          occurredAt: DateTime(2025, 9, 19, 22, 16),
-          durationMinutes: 46,
-          activityName: 'Dinner',
-          summary: 'Dinner - Boba',
-          matchedContactIds: ['c2'],
-          rawComment: 'Boba w/ Benji',
-          selected: true,
-        ),
-      ];
-
-      List<CandidateInteraction>? confirmedCandidates;
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: TimeTrackerStagingSheet(
-              candidates: candidates,
-              contacts: contacts,
-              onConfirm: (selected) {
-                confirmedCandidates = selected;
-              },
-            ),
-          ),
-        ),
+  /// Later [day]s are newer.
+  CandidateInteraction record(
+    String fingerprint,
+    String comment, {
+    int day = 1,
+    List<String> people = const [],
+    String? duplicateOf,
+    CandidateStatus status = CandidateStatus.pending,
+  }) =>
+      CandidateInteraction(
+        fingerprint: fingerprint,
+        occurredAt: DateTime(2025, 9, day, 12),
+        durationMinutes: 45,
+        activityName: 'Meal',
+        summary: 'Meal $comment',
+        matchedContactIds: [...people],
+        rawComment: comment,
+        possibleDuplicateOf: duplicateOf,
+        status: status,
       );
 
-      expect(find.text('Time Tracking Staging Queue'), findsOneWidget);
-      expect(find.text('Lunch w/ Abel'), findsOneWidget);
-      expect(find.text('Dinner - Boba'), findsOneWidget);
-      expect(find.text('Import 2 Selected'), findsOneWidget);
+  late List<CandidateInteraction> saved;
+  late List<CandidateInteraction> confirmed;
+  late List<String> skipped;
+  late List<String> restored;
+  late MockDBHelper db;
 
-      // Uncheck the first candidate. Newest-first sort puts Dinner (Sep 19)
-      // above Lunch (Sep 17), so the first checkbox is Dinner.
-      final checkboxes = find.byType(Checkbox);
-      expect(checkboxes, findsNWidgets(2));
-      await tester.tap(checkboxes.first);
-      await tester.pumpAndSettle();
+  setUpAll(() => registerFallbackValue(Contact(id: 'x', firstName: 'X')));
 
-      expect(find.text('Import 1 Selected'), findsOneWidget);
+  setUp(() {
+    saved = [];
+    confirmed = [];
+    skipped = [];
+    restored = [];
+    db = MockDBHelper();
+    final backup = MockBackupService();
+    when(() => db.insertContact(any())).thenAnswer((_) async {});
+    when(backup.exportBackup).thenAnswer((_) async => null);
+    DBHelper.overrideForTest(db);
+    BackupService.overrideForTest(backup);
+  });
 
-      // Tap confirm button, then confirm the dialog.
-      await tester.tap(find.text('Import 1 Selected'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Import'));
-      await tester.pumpAndSettle();
+  tearDown(() {
+    DBHelper.resetTestOverride();
+    BackupService.overrideForTest(null);
+  });
 
-      expect(confirmedCandidates, isNotNull);
-      expect(confirmedCandidates!.length, 1);
-      expect(confirmedCandidates!.first.fingerprint, 'fp1');
-    });
-
-    testWidgets('sorts newest-first', (tester) async {
-      final candidates = [
-        CandidateInteraction(
-          fingerprint: 'fp1',
-          occurredAt: DateTime(2025, 9, 17, 11, 46),
-          durationMinutes: 60,
-          activityName: 'Lunch',
-          summary: 'Lunch w/ Abel',
-          matchedContactIds: ['c1'],
-          rawComment: 'w/ Abel',
-          selected: true,
-        ),
-        CandidateInteraction(
-          fingerprint: 'fp2',
-          occurredAt: DateTime(2025, 9, 19, 22, 16),
-          durationMinutes: 46,
-          activityName: 'Dinner',
-          summary: 'Dinner - Boba',
-          matchedContactIds: ['c2'],
-          rawComment: 'Boba w/ Benji',
-          selected: true,
-        ),
-      ];
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: TimeTrackerStagingSheet(
-              candidates: candidates,
-              contacts: contacts,
-              onConfirm: (_) {},
-            ),
+  Future<void> pumpSheet(
+    WidgetTester tester,
+    List<CandidateInteraction> records,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TimeTrackerStagingSheet(
+            candidates: records,
+            contacts: contacts,
+            onConfirm: saved.addAll,
+            onPeopleConfirmed: (item) async => confirmed.add(item),
+            onDismissCandidates: (ids) async => skipped.addAll(ids),
+            onRestoreCandidates: (ids) async => restored.addAll(ids),
           ),
         ),
-      );
+      ),
+    );
+  }
 
-      // First candidate row should be the newer Dinner.
-      final firstSummary =
-          tester.widget<Text>(find.text('Dinner - Boba').first).data;
-      expect(firstSummary, 'Dinner - Boba');
+  Future<void> tap(WidgetTester tester, Finder finder) async {
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
 
-      // Checkbox order: Dinner first, then Lunch.
-      final checkboxes = find.byType(Checkbox);
-      final positions = [
-        for (var i = 0; i < 2; i++) tester.getTopLeft(checkboxes.at(i)).dy,
-      ];
-      expect(positions[0], lessThan(positions[1]));
-    });
+  testWidgets('lists records newest first', (tester) async {
+    await pumpSheet(tester, [
+      record('old', 'w/ Abel', day: 1, people: ['c1']),
+      record('new', 'w/ Benji', day: 2, people: ['c2']),
+    ]);
+    expect(find.text('Review 2 records'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Meal w/ Benji')).dy,
+      lessThan(tester.getTopLeft(find.text('Meal w/ Abel')).dy),
+    );
+  });
 
-    testWidgets('filters by contact chip', (tester) async {
-      final candidates = [
-        CandidateInteraction(
-          fingerprint: 'fp1',
-          occurredAt: DateTime(2025, 9, 17, 11, 46),
-          durationMinutes: 60,
-          activityName: 'Lunch',
-          summary: 'Lunch w/ Abel',
-          matchedContactIds: ['c1'],
-          rawComment: 'w/ Abel',
-          selected: true,
-        ),
-        CandidateInteraction(
-          fingerprint: 'fp2',
-          occurredAt: DateTime(2025, 9, 19, 22, 16),
-          durationMinutes: 46,
-          activityName: 'Dinner',
-          summary: 'Dinner - Boba',
-          matchedContactIds: ['c2'],
-          rawComment: 'Boba w/ Benji',
-          selected: true,
-        ),
-        CandidateInteraction(
-          fingerprint: 'fp3',
-          occurredAt: DateTime(2025, 9, 20, 9, 0),
-          durationMinutes: 30,
-          activityName: 'Meeting',
-          summary: 'Meeting - general',
-          matchedContactIds: [],
-          rawComment: 'general',
-          selected: false,
-        ),
-      ];
+  testWidgets('saves one record and keeps the rest', (tester) async {
+    await pumpSheet(tester, [
+      record('a', 'w/ Abel', day: 1, people: ['c1']),
+      record('b', 'w/ Benji', day: 2, people: ['c2']),
+    ]);
+    await tap(tester, find.text('Save to history').first);
+    expect(saved.single.fingerprint, 'b');
+    expect(find.text('Meal w/ Benji'), findsNothing);
+    expect(find.text('Meal w/ Abel'), findsOneWidget);
+  });
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: TimeTrackerStagingSheet(
-              candidates: candidates,
-              contacts: contacts,
-              onConfirm: (_) {},
-            ),
-          ),
-        ),
-      );
+  testWidgets('a record without a person cannot be saved', (tester) async {
+    await pumpSheet(tester, [
+      record('a', ''),
+      record('gone', 'w/ Abel', people: ['deleted-contact']),
+    ]);
+    expect(find.text('Save to history'), findsNothing);
+    expect(find.textContaining('ready to history'), findsNothing);
+    expect(find.text('Choose who you were with'), findsNWidgets(2));
+  });
 
-      // Enlarge viewport so the lazy list builds all items.
-      tester.view.physicalSize = const Size(1200, 2400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpAndSettle();
+  testWidgets('bulk save takes only ready records, after confirming', (
+    tester,
+  ) async {
+    await pumpSheet(tester, [
+      record('ready', 'w/ Abel', people: ['c1']),
+      record('duplicate', 'w/ Benji', people: ['c2'], duplicateOf: '7'),
+      record('partly', 'w/ Abel and Grace Kim', people: ['c1']),
+      record('nobody', ''),
+    ]);
+    await tap(tester, find.text('Save 1 ready to history'));
+    await tap(tester, find.widgetWithText(TextButton, 'Cancel'));
+    expect(saved, isEmpty);
 
-      // All three visible.
-      expect(find.text('Lunch w/ Abel'), findsOneWidget);
-      expect(find.text('Dinner - Boba'), findsOneWidget);
-      expect(find.text('Meeting - general'), findsOneWidget);
+    await tap(tester, find.text('Save 1 ready to history'));
+    await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+    expect(saved.map((e) => e.fingerprint), ['ready']);
+    expect(find.text('Save anyway'), findsOneWidget);
+  });
 
-      // Tap the Abel filter chip.
-      await tester.tap(find.widgetWithText(FilterChip, 'Abel Smith'));
-      await tester.pumpAndSettle();
+  testWidgets('filters by person and by what needs a person', (tester) async {
+    await pumpSheet(tester, [
+      record('a', 'w/ Abel', people: ['c1']),
+      record('b', 'w/ Benji', people: ['c2']),
+      record('n', 'general'),
+    ]);
+    await tap(tester, find.widgetWithText(ChoiceChip, 'Abel Smith 1'));
+    expect(find.text('Meal w/ Abel'), findsOneWidget);
+    expect(find.text('Meal w/ Benji'), findsNothing);
 
-      expect(find.text('Lunch w/ Abel'), findsOneWidget);
-      expect(find.text('Dinner - Boba'), findsNothing);
-      expect(find.text('Meeting - general'), findsNothing);
+    await tap(tester, find.widgetWithText(ChoiceChip, 'Needs a person 1'));
+    expect(find.text('Meal general'), findsOneWidget);
+    expect(find.text('Meal w/ Abel'), findsNothing);
 
-      // Tap Unassigned.
-      await tester.tap(find.text('Unassigned'));
-      await tester.pumpAndSettle();
+    await tap(tester, find.text('Skip all 1'));
+    await tap(tester, find.widgetWithText(FilledButton, 'Skip'));
+    expect(skipped, ['n']);
+  });
 
-      expect(find.text('Meeting - general'), findsOneWidget);
-      expect(find.text('Lunch w/ Abel'), findsNothing);
-      expect(find.text('Dinner - Boba'), findsNothing);
-    });
+  testWidgets('skipping can be undone', (tester) async {
+    await pumpSheet(tester, [
+      record('a', 'w/ Abel', people: ['c1'])
+    ]);
+    await tap(tester, find.text('Skip'));
+    expect(skipped, ['a']);
+    expect(find.text('Meal w/ Abel'), findsNothing);
+    await tap(tester, find.text('Undo'));
+    expect(restored, ['a']);
+    expect(find.text('Meal w/ Abel'), findsOneWidget);
+  });
 
-    testWidgets('allows committing a single item without importing all', (
-      tester,
-    ) async {
-      final candidates = [
-        CandidateInteraction(
-          fingerprint: 'fp1',
-          occurredAt: DateTime(2025, 9, 17, 11, 46),
-          durationMinutes: 60,
-          activityName: 'Lunch',
-          summary: 'Lunch w/ Abel',
-          matchedContactIds: ['c1'],
-          rawComment: 'w/ Abel',
-          selected: false,
-        ),
-        CandidateInteraction(
-          fingerprint: 'fp2',
-          occurredAt: DateTime(2025, 9, 19, 22, 16),
-          durationMinutes: 46,
-          activityName: 'Dinner',
-          summary: 'Dinner - Boba',
-          matchedContactIds: ['c2'],
-          rawComment: 'Boba w/ Benji',
-          selected: false,
-        ),
-      ];
+  testWidgets('asks which person when a first name is shared', (tester) async {
+    await pumpSheet(tester, [record('a', 'w/ Daniel')]);
+    expect(find.text('Which Daniel?'), findsOneWidget);
+    expect(find.text('Save to history'), findsNothing);
 
-      List<CandidateInteraction>? confirmed;
+    await tap(tester, find.text('Daniel Ruiz'));
+    expect(find.text('Which Daniel?'), findsNothing);
+    expect(confirmed.single.matchedContactIds, ['dr']);
+    await tap(tester, find.text('Save to history'));
+    expect(saved.single.matchedContactIds, ['dr']);
+  });
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: TimeTrackerStagingSheet(
-              candidates: candidates,
-              contacts: contacts,
-              onConfirm: (items) {
-                confirmed = items;
-              },
-            ),
-          ),
-        ),
-      );
+  testWidgets('does not ask again about confirmed people', (tester) async {
+    await pumpSheet(tester, [
+      record(
+        'a',
+        'w/ Daniel',
+        people: ['c1'],
+        status: CandidateStatus.drafted,
+      ),
+    ]);
+    expect(find.text('Which Daniel?'), findsNothing);
+    expect(find.text('Save to history'), findsOneWidget);
+  });
 
-      expect(find.text('Dinner - Boba'), findsOneWidget);
-      expect(find.text('Lunch w/ Abel'), findsOneWidget);
+  testWidgets('adds a new contact from the record and matches the others', (
+    tester,
+  ) async {
+    await pumpSheet(tester, [
+      record('a', 'w/ Daniel Cho', day: 3),
+      record('b', 'w/ daniel cho', day: 2),
+      record('c', 'w/ Daniel Cho and Abel', day: 1, people: ['c1']),
+    ]);
+    await tap(tester, find.text('Add Daniel Cho to contacts').first);
+    expect(
+      find.text('Also matches 1 other record with this name.'),
+      findsOneWidget,
+    );
+    await tap(tester, find.text('Add to contacts'));
 
-      // Find the single-item commit button for Dinner (the first candidate)
-      final importSingleBtns = find.byTooltip('Import this item');
-      expect(importSingleBtns, findsNWidgets(2));
-
-      await tester.tap(importSingleBtns.first);
-      await tester.pumpAndSettle();
-
-      expect(confirmed, isNotNull);
-      expect(confirmed!.length, 1);
-      expect(confirmed!.first.fingerprint, 'fp2');
-
-      // Dinner is now removed from queue, Lunch remains
-      expect(find.text('Dinner - Boba'), findsNothing);
-      expect(find.text('Lunch w/ Abel'), findsOneWidget);
-    });
-
-    testWidgets('dismisses a single item and reports its fingerprint', (
-      tester,
-    ) async {
-      final candidates = [
-        CandidateInteraction(
-          fingerprint: 'fp1',
-          occurredAt: DateTime(2025, 9, 17, 11, 46),
-          durationMinutes: 60,
-          activityName: 'Lunch',
-          summary: 'Lunch w/ Abel',
-          matchedContactIds: ['c1'],
-          rawComment: 'w/ Abel',
-          selected: false,
-        ),
-        CandidateInteraction(
-          fingerprint: 'fp2',
-          occurredAt: DateTime(2025, 9, 19, 22, 16),
-          durationMinutes: 46,
-          activityName: 'Dinner',
-          summary: 'Dinner - Boba',
-          matchedContactIds: ['c2'],
-          rawComment: 'Boba w/ Benji',
-          selected: false,
-        ),
-      ];
-
-      final dismissedFingerprints = <String>[];
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: TimeTrackerStagingSheet(
-              candidates: candidates,
-              contacts: contacts,
-              onConfirm: (_) {},
-              onDismissCandidates: (fingerprints) async {
-                dismissedFingerprints.addAll(fingerprints);
-              },
-            ),
-          ),
-        ),
-      );
-
-      // Dismiss the first (newest, Dinner) item.
-      final dismissBtns = find.byTooltip('Dismiss this item');
-      expect(dismissBtns, findsNWidgets(2));
-      await tester.tap(dismissBtns.first);
-      await tester.pumpAndSettle();
-
-      expect(dismissedFingerprints, ['fp2']);
-      expect(find.text('Dinner - Boba'), findsNothing);
-      expect(find.text('Lunch w/ Abel'), findsOneWidget);
-    });
-
-    testWidgets('dismissing offers an undo snack bar that restores the item', (
-      tester,
-    ) async {
-      final candidates = [
-        CandidateInteraction(
-          fingerprint: 'fp1',
-          occurredAt: DateTime(2025, 9, 17, 11, 46),
-          durationMinutes: 60,
-          activityName: 'Lunch',
-          summary: 'Lunch w/ Abel',
-          matchedContactIds: ['c1'],
-          rawComment: 'w/ Abel',
-          selected: false,
-        ),
-        CandidateInteraction(
-          fingerprint: 'fp2',
-          occurredAt: DateTime(2025, 9, 19, 22, 16),
-          durationMinutes: 46,
-          activityName: 'Dinner',
-          summary: 'Dinner - Boba',
-          matchedContactIds: ['c2'],
-          rawComment: 'Boba w/ Benji',
-          selected: false,
-        ),
-      ];
-
-      final dismissedFingerprints = <String>[];
-      final restoredFingerprints = <String>[];
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: TimeTrackerStagingSheet(
-              candidates: candidates,
-              contacts: contacts,
-              onConfirm: (_) {},
-              onDismissCandidates: (fingerprints) async {
-                dismissedFingerprints.addAll(fingerprints);
-              },
-              onRestoreCandidates: (fingerprints) async {
-                restoredFingerprints.addAll(fingerprints);
-              },
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.byTooltip('Dismiss this item').first);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Dinner - Boba'), findsNothing);
-      expect(find.text('Record dismissed'), findsOneWidget);
-      expect(find.text('UNDO'), findsOneWidget);
-
-      await tester.tap(find.text('UNDO'));
-      await tester.pumpAndSettle();
-
-      expect(dismissedFingerprints, ['fp2']);
-      expect(restoredFingerprints, ['fp2']);
-      expect(find.text('Dinner - Boba'), findsOneWidget);
-      expect(find.text('Record dismissed'), findsNothing);
-    });
-
-    testWidgets(
-      'dismiss all unassigned requires confirmation and removes them',
-      (tester) async {
-        final candidates = [
-          CandidateInteraction(
-            fingerprint: 'fp1',
-            occurredAt: DateTime(2025, 9, 17, 11, 46),
-            durationMinutes: 60,
-            activityName: 'Lunch',
-            summary: 'Lunch w/ Abel',
-            matchedContactIds: ['c1'],
-            rawComment: 'w/ Abel',
-            selected: false,
-          ),
-          CandidateInteraction(
-            fingerprint: 'fp3',
-            occurredAt: DateTime(2025, 9, 20, 9, 0),
-            durationMinutes: 30,
-            activityName: 'Meeting',
-            summary: 'Meeting - general',
-            matchedContactIds: [],
-            rawComment: 'general',
-            selected: false,
-          ),
-        ];
-
-        final dismissedFingerprints = <String>[];
-
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: TimeTrackerStagingSheet(
-                candidates: candidates,
-                contacts: contacts,
-                onConfirm: (_) {},
-                onDismissCandidates: (fingerprints) async {
-                  dismissedFingerprints.addAll(fingerprints);
-                },
-              ),
-            ),
-          ),
-        );
-
-        expect(find.text('Dismiss all unassigned'), findsOneWidget);
-
-        // Cancel the confirmation dialog: nothing is dismissed.
-        await tester.tap(find.text('Dismiss all unassigned'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-        await tester.pumpAndSettle();
-        expect(dismissedFingerprints, isEmpty);
-        expect(find.text('Meeting - general'), findsOneWidget);
-
-        // Confirm the dialog: unassigned item dismissed, assigned stays.
-        await tester.tap(find.text('Dismiss all unassigned'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(ElevatedButton, 'Dismiss'));
-        await tester.pumpAndSettle();
-
-        expect(dismissedFingerprints, ['fp3']);
-        expect(find.text('Meeting - general'), findsNothing);
-        expect(find.text('Lunch w/ Abel'), findsOneWidget);
+    final created =
+        verify(() => db.insertContact(captureAny())).captured.single as Contact;
+    expect((created.firstName, created.lastName), ('Daniel', 'Cho'));
+    expect(
+      {for (final c in confirmed) c.fingerprint: c.matchedContactIds},
+      {
+        'a': [created.id],
+        'c': ['c1', created.id],
       },
     );
+    await tester.pump(const Duration(seconds: 3));
+  });
 
-    testWidgets('import all is gated behind confirmation', (tester) async {
-      final candidates = [
-        CandidateInteraction(
-          fingerprint: 'fp1',
-          occurredAt: DateTime(2025, 9, 17, 11, 46),
-          durationMinutes: 60,
-          activityName: 'Lunch',
-          summary: 'Lunch w/ Abel',
-          matchedContactIds: ['c1'],
-          rawComment: 'w/ Abel',
-          selected: true,
-        ),
-        CandidateInteraction(
-          fingerprint: 'fp2',
-          occurredAt: DateTime(2025, 9, 19, 22, 16),
-          durationMinutes: 46,
-          activityName: 'Dinner',
-          summary: 'Dinner - Boba',
-          matchedContactIds: ['c2'],
-          rawComment: 'Boba w/ Benji',
-          selected: true,
-        ),
-      ];
+  testWidgets('a person added in the picker shows up on the record', (
+    tester,
+  ) async {
+    await pumpSheet(tester, [record('a', '')]);
+    await tap(tester, find.text('Choose who you were with'));
+    await tester.enterText(find.byType(TextField), 'grace kim');
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Add Grace Kim to contacts'));
+    await tap(tester, find.text('Use 1 person'));
+    await tester.pump(const Duration(seconds: 3));
 
-      var confirmCalls = 0;
+    expect(find.widgetWithText(Chip, 'Grace Kim'), findsOneWidget);
+    expect(find.text('Save to history'), findsOneWidget);
+  });
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: TimeTrackerStagingSheet(
-              candidates: candidates,
-              contacts: contacts,
-              onConfirm: (_) => confirmCalls++,
-            ),
-          ),
-        ),
-      );
-
-      // Cancel leaves everything in place.
-      await tester.tap(find.text('Import 2 Selected'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-      await tester.pumpAndSettle();
-      expect(confirmCalls, 0);
-      expect(find.text('Dinner - Boba'), findsOneWidget);
-
-      // Confirm triggers onConfirm once.
-      await tester.tap(find.text('Import 2 Selected'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Import'));
-      await tester.pumpAndSettle();
-      expect(confirmCalls, 1);
-    });
+  testWidgets('edits the title in place', (tester) async {
+    await pumpSheet(tester, [
+      record('a', 'w/ Abel', people: ['c1'])
+    ]);
+    await tap(tester, find.text('Edit title'));
+    await tester.enterText(find.byType(TextField), 'Birthday lunch');
+    await tap(tester, find.text('Done'));
+    expect(find.text('Birthday lunch'), findsOneWidget);
+    expect(confirmed.single.summary, 'Birthday lunch');
   });
 }

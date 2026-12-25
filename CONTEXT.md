@@ -77,8 +77,12 @@ A user-configurable prefix (default `w/` or `with `) in a Time Tracking Record's
 _Avoid_: Pattern, regex, delimiter
 
 **Import Staging Queue**:
-A reviewable, dismissible queue presented on app launch (and accessible from the interaction dashboard) where candidate interactions can be inspected, edited, assigned to contacts, selected, and committed to the database.
+A reviewable, dismissible queue presented on app launch (and accessible from the interaction dashboard) where candidate interactions can be inspected, edited, assigned to contacts, selected, and committed to the database. A candidate can only be saved once it has at least one Contact.
 _Avoid_: Import popup, review dialog
+
+**Unresolved name**:
+A name in a Candidate Interaction's comment that cannot be linked with certainty: it fits several Contacts ("Which Daniel?"), or nobody fits it and it can be added as a new Contact. The matcher never guesses; the user answers in the Import Staging Queue.
+_Avoid_: Ambiguous match, partial match
 
 **Candidate dismissal**:
 An explicit user decision to skip a Candidate Interaction during import. The candidate's fingerprint is persisted so future syncs do not re-suggest it, and no Interaction is created. Distinct from an imported candidate (which creates an Interaction) and a Candidate Interaction Duplicate (a warning flag, not an action).
@@ -93,7 +97,7 @@ A candidate interaction whose timestamp, activity, or participants closely align
 _Avoid_: Collision conflict, duplicate import, redundant entry
 
 **Contact Multi-Select**:
-A focused search-and-token component that immediately appends selected contacts as dismissible chips, clears the query for rapid successive entry, and surfaces contextual suggestions (such as regular participants or recent contacts) without multiple modal round-trips.
+A focused search-and-pick sheet whose search box stays at the top and picked contacts at the bottom. It keeps the query and results after a pick, lists similar and recent contacts first, and adds a typed name as a new Contact in one tap.
 _Avoid_: Multi-checkbox list, contact tag picker
 
 
