@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.34.0](https://github.com/Shir0o/bnpb/compare/v1.33.1...v1.34.0) (2026-12-25)
+
+
+### Features
+
+* **privacy:** gate sync on encryption, narrow Drive scopes, optional remote purge ([#469](https://github.com/Shir0o/bnpb/issues/469)) ([cef9c33](https://github.com/Shir0o/bnpb/commit/cef9c339905e1682246351f16f87b803de70153d))
+
 ## [1.33.1](https://github.com/Shir0o/bnpb/compare/v1.33.0...v1.33.1) (2026-12-25)
 
 
