@@ -871,7 +871,7 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
             icon: Icons.delete_forever_outlined,
             title: 'Securely purge all data',
             subtitle:
-                'Deletes all contacts, interactions, and settings. Cannot be undone.',
+                'Deletes all local contacts, interactions, and settings on this device. Existing Google Drive sync files are not removed. This cannot be undone.',
             onTap: _isPurging ? null : _confirmSecurePurge,
             trailing: _isPurging
                 ? const SizedBox(

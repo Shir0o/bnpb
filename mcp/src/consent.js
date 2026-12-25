@@ -37,6 +37,8 @@ async function form(helpers, authRequest, error, status = 200) {
   const headers = new Headers(consent.headers);
   headers.set('content-type', 'text/html; charset=utf-8');
   headers.set('cache-control', 'no-store');
+  headers.set('content-security-policy', "frame-ancestors 'none'");
+  headers.set('x-frame-options', 'DENY');
   return new Response(page(new URL(authRequest.redirectUri).hostname, consent.handle, error), { status, headers });
 }
 

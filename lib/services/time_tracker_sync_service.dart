@@ -288,7 +288,9 @@ class TimeTrackerSyncService extends ChangeNotifier {
     try {
       await _dao.updateCandidate(candidate);
     } catch (e) {
-      debugPrint('Error persisting candidate edit: $e');
+      debugPrint(
+        'Error persisting candidate edit: ${e.runtimeType}',
+      );
     }
   }
 

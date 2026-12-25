@@ -1403,7 +1403,7 @@ class _SettingsPageState extends State<SettingsPage>
       builder: (context) => AlertDialog(
         title: const Text('Purge all data?'),
         content: const Text(
-          'This will delete all contacts, interactions, and settings. This cannot be undone.',
+          'Deletes all local contacts, interactions, and settings on this device. Existing Google Drive sync files are not removed. This cannot be undone.',
         ),
         actions: [
           TextButton(
