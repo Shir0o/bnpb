@@ -1488,6 +1488,7 @@ class _SettingsPageState extends State<SettingsPage>
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
+          scrollable: true,
           title: const Text('Purge all data?'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
