@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.33.0](https://github.com/Shir0o/bnpb/compare/v1.32.0...v1.33.0) (2026-12-25)
+
+
+### Features
+
+* **timetracking:** stop guessing names and redesign the review sheet ([#464](https://github.com/Shir0o/bnpb/issues/464)) ([cd64f3b](https://github.com/Shir0o/bnpb/commit/cd64f3bb263a02dfb3eaad06087aadc130c99201))
+
 ## [1.32.0](https://github.com/Shir0o/bnpb/compare/v1.31.0...v1.32.0) (2026-12-24)
 
 
