@@ -121,6 +121,7 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
   bool _hasPasscode = false;
   bool _biometricEnabled = false;
   bool _biometricAvailable = false;
+  Duration _lockGrace = SecurityService.defaultLockGracePeriod;
 
   // AI
 
@@ -172,6 +173,7 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
     final biometricAvailable = await _securityService.canUseBiometrics();
     final biometricEnabled =
         await _securityService.isBiometricEnabled() && biometricAvailable;
+    final lockGrace = await _securityService.getLockGracePeriod();
 
     // Local MCP reads are non-critical: a failed read must not blank the
     // settings page (widget/UI-audit tests run with fakes).
@@ -203,6 +205,7 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
       _hasPasscode = hasPasscode;
       _biometricAvailable = biometricAvailable;
       _biometricEnabled = biometricEnabled;
+      _lockGrace = lockGrace;
       _mcpEnabled = mcpEnabled;
       _mcpServerUrl = mcpServerUrl;
       _mcpToken = mcpToken;
@@ -679,6 +682,25 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
                   onChanged: _biometricAvailable ? _toggleBiometrics : null,
                 ),
               ),
+              _cardDivider(colorScheme),
+              _row(
+                colorScheme,
+                icon: Icons.timer_outlined,
+                title: 'Auto-lock after',
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      SecurityService.formatLockGrace(_lockGrace),
+                      style:
+                          TextStyle(fontSize: 13, color: colorScheme.outline),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(Icons.chevron_right, color: colorScheme.outline),
+                  ],
+                ),
+                onTap: _promptForLockGrace,
+              ),
             ],
           ],
         ),
@@ -755,6 +777,30 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
 
   Future<void> _toggleBiometrics(bool value) async {
     await _securityService.setBiometricEnabled(value);
+    await _loadAll();
+  }
+
+  Future<void> _promptForLockGrace() async {
+    final selected = await showMacModal<Duration>(
+      context,
+      width: 340,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final option in SecurityService.lockGraceOptions)
+              ListTile(
+                title: Text(SecurityService.formatLockGrace(option)),
+                trailing: option == _lockGrace ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.pop(context, option),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null) return;
+    await _securityService.setLockGracePeriod(selected);
     await _loadAll();
   }
 

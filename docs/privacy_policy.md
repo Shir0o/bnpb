@@ -144,6 +144,9 @@ BNPB provides options to keep your data safe across devices:
 - **Biometrics:** If enabled, BNPB uses system-level biometric prompts (Face ID, 
   Touch ID, or Android Biometric) to unlock the app. The app never sees or 
   stores your biometric data.
+- **App lock:** When a passcode is set, BNPB re-locks after the app has been in
+  the background for the auto-lock period you choose in Settings (1 minute by
+  default) and stops the local MCP server while locked.
 
 ## Exports
 - CSV, PDF, and JSON exports are created on demand and stay local until you 

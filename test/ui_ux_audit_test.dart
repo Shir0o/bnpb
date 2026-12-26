@@ -201,6 +201,8 @@ void main() {
         .thenAnswer((_) async => false);
     when(() => mockSecurityService.canUseBiometrics())
         .thenAnswer((_) async => false);
+    when(() => mockSecurityService.getLockGracePeriod())
+        .thenAnswer((_) async => const Duration(minutes: 1));
 
     fakeDbHelper = FakeDBHelper();
     when(() => fakeDbHelper.prayerListDaoStub.getAllPrayerListContactIds())
