@@ -2,6 +2,18 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.35.0](https://github.com/Shir0o/bnpb/compare/v1.34.0...v1.35.0) (2026-12-26)
+
+
+### Features
+
+* **privacy:** re-lock app after backgrounding and stop local MCP server ([#474](https://github.com/Shir0o/bnpb/issues/474)) ([1486360](https://github.com/Shir0o/bnpb/commit/1486360ae525e3466f472c6cd8d7186824b82b0c))
+
+
+### Bug Fixes
+
+* **privacy:** redact error details and fix MCP write warning ([#472](https://github.com/Shir0o/bnpb/issues/472)) ([be74f2e](https://github.com/Shir0o/bnpb/commit/be74f2e91da62ed3b9667ff0c8aa7bdc884e21cc))
+
 ## [1.34.0](https://github.com/Shir0o/bnpb/compare/v1.33.1...v1.34.0) (2026-12-25)
 
 
