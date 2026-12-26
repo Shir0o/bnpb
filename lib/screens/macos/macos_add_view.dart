@@ -72,7 +72,10 @@ class _MacOSAddViewState extends State<MacOSAddView> {
       widget.onSaved?.call();
     } catch (error) {
       if (!mounted) return;
-      CrispToast.show(context, 'Failed to save contact: $error');
+      CrispToast.show(
+        context,
+        'Failed to save contact: ${error.runtimeType}',
+      );
     } finally {
       if (mounted) setState(() => _isSavingContact = false);
     }

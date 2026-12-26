@@ -295,7 +295,10 @@ class _LogPrayerRequestSheetState extends State<LogPrayerRequestSheet> {
       Navigator.of(context).pop(initial == null ? 'created' : 'updated');
     } catch (error) {
       if (!mounted) return;
-      CrispToast.show(context, 'Failed to save prayer request: $error');
+      CrispToast.show(
+        context,
+        'Failed to save prayer request: ${error.runtimeType}',
+      );
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }

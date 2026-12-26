@@ -757,7 +757,10 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
       await widget.onDismissCandidates?.call(fingerprints);
     } catch (e) {
       if (mounted) {
-        CrispToast.show(context, 'Could not skip the record: $e');
+        CrispToast.show(
+          context,
+          'Could not skip the record: ${e.runtimeType}',
+        );
       }
       return;
     }
@@ -783,7 +786,10 @@ class _TimeTrackerStagingSheetState extends State<TimeTrackerStagingSheet> {
       await widget.onRestoreCandidates?.call(fingerprints);
     } catch (e) {
       if (mounted) {
-        CrispToast.show(context, 'Could not restore the record: $e');
+        CrispToast.show(
+          context,
+          'Could not restore the record: ${e.runtimeType}',
+        );
       }
       return;
     }

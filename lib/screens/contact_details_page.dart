@@ -153,7 +153,9 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
         Future.delayed(minDelay),
       ]);
     } catch (e) {
-      debugPrint('Error performing initial load in ContactDetailsPage: $e');
+      debugPrint(
+        'Error performing initial load in ContactDetailsPage: ${e.runtimeType}',
+      );
     }
 
     if (mounted) {
@@ -269,7 +271,7 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
       setState(() {
         _isLoadingInteractions = false;
       });
-      debugPrint('Error loading interactions: $e');
+      debugPrint('Error loading interactions: ${e.runtimeType}');
       CrispToast.show(
         context,
         'Unable to load interactions. Please try again.',
@@ -346,7 +348,10 @@ class _ContactDetailsPageState extends State<ContactDetailsPage> {
       Navigator.pop(context, updatedContact);
     } catch (error) {
       if (!mounted) return;
-      CrispToast.show(context, 'Failed to update contact: $error');
+      CrispToast.show(
+        context,
+        'Failed to update contact: ${error.runtimeType}',
+      );
     }
   }
 

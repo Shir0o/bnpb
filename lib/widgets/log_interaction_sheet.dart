@@ -617,7 +617,10 @@ class _LogInteractionSheetState extends State<LogInteractionSheet> {
         _isSaveEnabled = _calculateSaveEnabled();
       });
 
-      CrispToast.show(context, 'Failed to save interaction: $error');
+      CrispToast.show(
+        context,
+        'Failed to save interaction: ${error.runtimeType}',
+      );
     }
   }
 

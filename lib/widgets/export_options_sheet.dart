@@ -131,7 +131,7 @@ class _ExportOptionsSheetState extends State<ExportOptionsSheet> {
     } catch (error) {
       setState(() {
         _isExporting = false;
-        _error = 'Failed to export: $error';
+        _error = 'Failed to export: ${error.runtimeType}';
       });
     } finally {
       await _deleteExportFile(file);

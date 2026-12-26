@@ -741,7 +741,10 @@ class _HomePageState extends State<HomePage>
       CrispToast.show(context, '$count contacts restored successfully!');
     } catch (e) {
       if (!mounted) return;
-      CrispToast.show(context, 'Failed to restore contacts: $e');
+      CrispToast.show(
+        context,
+        'Failed to restore contacts: ${e.runtimeType}',
+      );
     }
   }
 
@@ -819,7 +822,10 @@ class _HomePageState extends State<HomePage>
     } catch (error) {
       _applyContactsSnapshot(previousContacts);
       if (!mounted) return;
-      CrispToast.show(context, 'Failed to delete contact: $error');
+      CrispToast.show(
+        context,
+        'Failed to delete contact: ${error.runtimeType}',
+      );
     }
   }
 
@@ -939,7 +945,10 @@ class _HomePageState extends State<HomePage>
       }, 'Deleting contacts...');
     } catch (error) {
       if (!mounted) return;
-      CrispToast.show(context, 'Failed to delete contacts: $error');
+      CrispToast.show(
+        context,
+        'Failed to delete contacts: ${error.runtimeType}',
+      );
       return;
     }
     if (!mounted) return;
@@ -970,7 +979,10 @@ class _HomePageState extends State<HomePage>
       await reminders.scheduleReviewPrompts();
     } catch (error) {
       if (mounted) {
-        CrispToast.show(context, 'Failed to restore contacts: $error');
+        CrispToast.show(
+          context,
+          'Failed to restore contacts: ${error.runtimeType}',
+        );
       }
     }
     ContactService().invalidateContacts();

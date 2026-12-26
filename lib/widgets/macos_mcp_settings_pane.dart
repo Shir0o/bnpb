@@ -14,8 +14,10 @@ const kMcpExternalClientWarning =
     'and may send it to its own model provider (for example a cloud AI '
     'service). BNPB cannot see or control what that client does with returned '
     'data. The server runs only on this Mac, only while this switch is on and '
-    'the app is unlocked, and is read-only except for staging draft '
-    'resolutions; applying drafts happens in BNPB itself.';
+    'the app is unlocked. Connected external MCP clients can read the Tempo '
+    'review queue, stage draft resolutions, dismiss or restore queue '
+    'candidates, and add, update, and delete contacts; applying drafts happens '
+    'in BNPB itself.';
 
 /// Builds the JSON snippet a user pastes into their local MCP client config.
 String buildMcpClientConfig(String url, String token) =>
