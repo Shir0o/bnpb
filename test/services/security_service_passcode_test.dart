@@ -5,6 +5,7 @@ import 'package:bnpb/services/security_service.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -14,6 +15,20 @@ void main() {
   setUp(() {
     secure = {};
     FlutterSecureStorage.setMockInitialValues(secure);
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  test('lock grace period defaults to one minute and persists a selection',
+      () async {
+    final service = SecurityService();
+
+    expect(await service.getLockGracePeriod(), const Duration(minutes: 1));
+
+    await service.setLockGracePeriod(const Duration(minutes: 5));
+    expect(await service.getLockGracePeriod(), const Duration(minutes: 5));
+
+    await service.setLockGracePeriod(Duration.zero);
+    expect(await service.getLockGracePeriod(), Duration.zero);
   });
 
   test('rejects passcodes shorter than the minimum policy', () async {

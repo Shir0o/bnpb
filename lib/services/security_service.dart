@@ -47,6 +47,18 @@ class SecurityService {
   static const _biometricToggleKey = 'lock_biometric_enabled';
   static const _passcodeFailuresKey = 'lock_passcode_failures';
   static const _passcodeLockoutUntilKey = 'lock_passcode_lockout_until';
+  static const _lockGraceSecondsKey = 'lock_grace_seconds';
+
+  /// Auto-lock grace periods offered in Settings.
+  static const List<Duration> lockGraceOptions = [
+    Duration.zero,
+    Duration(minutes: 1),
+    Duration(minutes: 5),
+    Duration(minutes: 15),
+  ];
+
+  /// Used until the user picks another grace period.
+  static const Duration defaultLockGracePeriod = Duration(minutes: 1);
 
   /// Minimum passcode length enforced when setting a passcode.
   static const int minPasscodeLength = 6;
@@ -181,6 +193,28 @@ class SecurityService {
     final token = base64Url.encode(bytes).replaceAll('=', '');
     await _secureStorage.write(key: _mcpBearerTokenKey, value: token);
     return token;
+  }
+
+  /// How long the app stays unlocked after being backgrounded before it
+  /// re-locks.
+  Future<Duration> getLockGracePeriod() async {
+    final prefs = await SharedPreferences.getInstance();
+    final seconds = prefs.getInt(_lockGraceSecondsKey);
+    if (seconds == null || seconds < 0) return defaultLockGracePeriod;
+    return Duration(seconds: seconds);
+  }
+
+  /// Persists the auto-lock grace period.
+  Future<void> setLockGracePeriod(Duration period) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_lockGraceSecondsKey, period.inSeconds);
+  }
+
+  /// Human-readable label for a grace period picker option.
+  static String formatLockGrace(Duration period) {
+    if (period <= Duration.zero) return 'Immediately';
+    final minutes = period.inMinutes;
+    return minutes == 1 ? '1 minute' : '$minutes minutes';
   }
 
   /// Indicates whether a passcode has been configured.

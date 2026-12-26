@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../services/mcp/local_mcp_coordinator.dart';
 import '../services/security_service.dart';
 
 /// Wraps the application in a lock screen whenever the user configures a
@@ -16,29 +19,94 @@ class SecurityGate extends StatefulWidget {
 
 enum _GateStatus { loading, locked, unlocked }
 
-class _SecurityGateState extends State<SecurityGate> {
+class _SecurityGateState extends State<SecurityGate>
+    with WidgetsBindingObserver {
   final SecurityService _securityService = SecurityService();
 
   _GateStatus _status = _GateStatus.loading;
   bool _biometricsAvailable = false;
   bool _biometricsEnabled = false;
   String? _error;
+  bool _passcodeProtected = false;
+  Timer? _lockTimer;
+  int _backgroundEpoch = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _evaluate();
+  }
+
+  @override
+  void dispose() {
+    _lockTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _cancelPendingLock();
+      case AppLifecycleState.inactive:
+        break;
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+        unawaited(_scheduleLock());
+      case AppLifecycleState.detached:
+        break;
+    }
+  }
+
+  void _cancelPendingLock() {
+    _backgroundEpoch++;
+    _lockTimer?.cancel();
+    _lockTimer = null;
+  }
+
+  Future<void> _scheduleLock() async {
+    if (!_passcodeProtected || _status != _GateStatus.unlocked) return;
+    final epoch = ++_backgroundEpoch;
+    final grace = await _securityService.getLockGracePeriod();
+    if (!mounted ||
+        epoch != _backgroundEpoch ||
+        _status != _GateStatus.unlocked) {
+      return;
+    }
+    _lockTimer?.cancel();
+    _lockTimer = Timer(grace, _lock);
+  }
+
+  void _lock() {
+    _lockTimer?.cancel();
+    _lockTimer = null;
+    if (!mounted || !_passcodeProtected || _status != _GateStatus.unlocked) {
+      return;
+    }
+    // The local MCP server must not outlive the unlocked app.
+    unawaited(LocalMcpCoordinator.instance.stop());
+    setState(() {
+      _status = _GateStatus.locked;
+      _error = null;
+    });
+  }
+
+  void _markUnlocked() {
+    unawaited(LocalMcpCoordinator.instance.startIfEnabled());
+    setState(() {
+      _status = _GateStatus.unlocked;
+      _error = null;
+    });
   }
 
   Future<void> _evaluate() async {
     // 1. Quick check: Is a passcode even set?
     final hasPasscode = await _securityService.hasPasscode();
+    _passcodeProtected = hasPasscode;
     if (!hasPasscode) {
-      if (mounted) {
-        setState(() {
-          _status = _GateStatus.unlocked;
-        });
-      }
+      if (mounted) _markUnlocked();
       return;
     }
 
@@ -50,9 +118,9 @@ class _SecurityGateState extends State<SecurityGate> {
       // Trigger biometrics. Note: This might show a platform dialog.
       final unlocked = await _securityService.authenticateWithBiometrics();
       if (unlocked && mounted) {
-        setState(() {
-          _status = _GateStatus.unlocked;
-        });
+        _biometricsAvailable = canUseBiometrics;
+        _biometricsEnabled = true;
+        _markUnlocked();
         return;
       }
     }
@@ -77,10 +145,7 @@ class _SecurityGateState extends State<SecurityGate> {
     }
     final success = await _securityService.verifyPasscode(value);
     if (success) {
-      setState(() {
-        _status = _GateStatus.unlocked;
-        _error = null;
-      });
+      _markUnlocked();
       return;
     }
 
@@ -95,10 +160,7 @@ class _SecurityGateState extends State<SecurityGate> {
   Future<void> _unlockWithBiometrics() async {
     final success = await _securityService.authenticateWithBiometrics();
     if (success) {
-      setState(() {
-        _status = _GateStatus.unlocked;
-        _error = null;
-      });
+      _markUnlocked();
     } else {
       setState(() {
         _error = 'Biometric check failed. Use your passcode instead.';

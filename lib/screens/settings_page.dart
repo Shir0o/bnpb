@@ -68,6 +68,7 @@ class _SettingsPageState extends State<SettingsPage>
   bool _hasPasscode = false;
   bool _biometricEnabled = false;
   bool _biometricAvailable = false;
+  Duration _lockGrace = SecurityService.defaultLockGracePeriod;
   String? _syncPath;
   DateTime? _lastBackupTime;
   SyncType _syncType = SyncType.local;
@@ -159,6 +160,7 @@ class _SettingsPageState extends State<SettingsPage>
     _hasPasscode = await _securityService.hasPasscode();
     _biometricEnabled = await _securityService.isBiometricEnabled();
     _biometricAvailable = await _securityService.canUseBiometrics();
+    _lockGrace = await _securityService.getLockGracePeriod();
     final reminderService = ReminderService();
     _supportsExactAlarmPermission =
         await reminderService.isExactAlarmPermissionRelevant();
@@ -1131,7 +1133,40 @@ class _SettingsPageState extends State<SettingsPage>
             onChanged: _biometricAvailable ? _toggleBiometrics : null,
           ),
         ),
+      if (_hasPasscode)
+        ListTile(
+          leading: _rowIcon(Icons.timer_outlined),
+          title: const Text('Auto-lock after'),
+          subtitle: Text(SecurityService.formatLockGrace(_lockGrace)),
+          trailing: _chevron(),
+          onTap: _promptForLockGrace,
+        ),
     ];
+  }
+
+  Future<void> _promptForLockGrace() async {
+    final selected = await showDialog<Duration>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Auto-lock after'),
+        children: [
+          for (final option in SecurityService.lockGraceOptions)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, option),
+              child: Row(
+                children: [
+                  Expanded(
+                      child: Text(SecurityService.formatLockGrace(option))),
+                  if (option == _lockGrace) const Icon(Icons.check),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (selected == null) return;
+    await _securityService.setLockGracePeriod(selected);
+    await _loadSecurityState();
   }
 
   Widget _buildCardGroup({required List<Widget> children}) {
@@ -1467,11 +1502,13 @@ class _SettingsPageState extends State<SettingsPage>
     final hasPasscode = await _securityService.hasPasscode();
     final biometricEnabled = await _securityService.isBiometricEnabled();
     final biometricAvailable = await _securityService.canUseBiometrics();
+    final lockGrace = await _securityService.getLockGracePeriod();
     if (mounted) {
       setState(() {
         _hasPasscode = hasPasscode;
         _biometricEnabled = biometricEnabled && biometricAvailable;
         _biometricAvailable = biometricAvailable;
+        _lockGrace = lockGrace;
       });
     }
   }

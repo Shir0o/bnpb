@@ -119,6 +119,13 @@ void main() {
         .thenAnswer((_) async => false);
     when(() => mockSecurityService.canUseBiometrics())
         .thenAnswer((_) async => false);
+    when(() => mockSecurityService.getLockGracePeriod())
+        .thenAnswer((_) async => const Duration(minutes: 1));
+    when(
+      () => mockSecurityService.setLockGracePeriod(
+        const Duration(minutes: 5),
+      ),
+    ).thenAnswer((_) async {});
 
     fakeDbHelper = FakeDBHelper();
 
@@ -392,6 +399,33 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets('auto-lock picker saves the chosen grace period', (
+    WidgetTester tester,
+  ) async {
+    when(() => mockSecurityService.hasPasscode()).thenAnswer((_) async => true);
+
+    await tester.pumpWidget(const MaterialApp(home: SettingsPage()));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Auto-lock after'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1 minute'), findsOneWidget);
+
+    await tester.tap(find.text('Auto-lock after'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('5 minutes'));
+    await tester.pumpAndSettle();
+
+    verify(
+      () => mockSecurityService.setLockGracePeriod(const Duration(minutes: 5)),
+    ).called(1);
+  });
 
   testWidgets('Settings keeps its title while the page scrolls', (
     WidgetTester tester,

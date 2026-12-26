@@ -73,6 +73,8 @@ void main() {
     'not sell personal information',
     'github.com/Shir0o/bnpb/issues',
     '45 days',
+    're-locks after the app has been in the background for the auto-lock period you choose',
+    'stops the local MCP server while locked',
     'Selected-contact exports include only',
     'omit the device identifier',
   ];
