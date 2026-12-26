@@ -185,7 +185,7 @@ class BackupService {
 
       await DBHelper().close();
 
-      final message = 'Failed to restore backup: ${error.toString()}';
+      final message = 'Failed to restore backup: ${error.runtimeType}';
       if (overlay != null) CrispToast.showOnOverlay(overlay, message);
       throw BackupRestoreException(message, error);
     } finally {

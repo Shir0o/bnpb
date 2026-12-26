@@ -173,7 +173,12 @@ class _PrayerRequestDetailsPageState extends State<PrayerRequestDetailsPage> {
         await ReminderCoordinator().syncPrayerRequestReminder(contact, draft);
       }
     } catch (error) {
-      if (mounted) CrispToast.show(context, 'Could not save changes: $error');
+      if (mounted) {
+        CrispToast.show(
+          context,
+          'Could not save changes: ${error.runtimeType}',
+        );
+      }
     } finally {
       _writesInFlight--;
       if (mounted) setState(() {});
@@ -299,7 +304,10 @@ class _PrayerRequestDetailsPageState extends State<PrayerRequestDetailsPage> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _isDeleting = false);
-      CrispToast.show(context, 'Could not delete request: $error');
+      CrispToast.show(
+        context,
+        'Could not delete request: ${error.runtimeType}',
+      );
     }
   }
 

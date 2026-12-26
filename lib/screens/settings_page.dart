@@ -943,7 +943,7 @@ class _SettingsPageState extends State<SettingsPage>
       }
       CrispToast.showOnOverlay(
         overlay,
-        'Time tracking sync failed: ${e.toString().replaceAll('Exception: ', '')}',
+        'Time tracking sync failed: ${e.runtimeType}',
       );
     }
   }

@@ -86,7 +86,7 @@ class _MacOSContactDetailsPageState extends State<MacOSContactDetailsPage> {
         });
       }
     } catch (e) {
-      debugPrint('Error loading data: $e');
+      debugPrint('Error loading data: ${e.runtimeType}');
     }
   }
 
@@ -224,9 +224,9 @@ class _MacOSContactDetailsPageState extends State<MacOSContactDetailsPage> {
           Navigator.pop(context, true);
         }
       } catch (e) {
-        debugPrint('Error deleting contact: $e');
+        debugPrint('Error deleting contact: ${e.runtimeType}');
         if (mounted) {
-          CrispToast.show(context, 'Failed to delete: $e');
+          CrispToast.show(context, 'Failed to delete: ${e.runtimeType}');
         }
       } finally {
         if (mounted) setState(() => _isSaving = false);
