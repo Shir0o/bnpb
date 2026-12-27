@@ -446,7 +446,9 @@ class SyncCoordinator {
         importCount++;
       } catch (e) {
         // Not marked processed or skipped: retried on the next sync.
-        debugPrint('Error importing file ${file.path}: $e');
+        if (kDebugMode) {
+          debugPrint('Error importing sync file (${e.runtimeType})');
+        }
       }
     }
 

@@ -87,7 +87,13 @@ class ExportService {
 
     for (final contact in activeContacts) {
       rows.add(
-        fieldIds.map((field) => _stringValueForField(contact, field)).toList(),
+        fieldIds
+            .map(
+              (field) => _neutralizeCsvFormula(
+                _stringValueForField(contact, field),
+              ),
+            )
+            .toList(),
       );
     }
 
@@ -399,4 +405,10 @@ class ExportService {
 
     return payload;
   }
+}
+
+String _neutralizeCsvFormula(String value) {
+  if (value.isEmpty) return value;
+  const triggers = ['=', '+', '-', '@', '\t', '\r'];
+  return triggers.any(value.startsWith) ? "'$value" : value;
 }
