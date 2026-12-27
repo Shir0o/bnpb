@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.35.1](https://github.com/Shir0o/bnpb/compare/v1.35.0...v1.35.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **privacy:** neutralize CSV formulas, guard log, harden db key chmod ([#476](https://github.com/Shir0o/bnpb/issues/476)) ([aa3b318](https://github.com/Shir0o/bnpb/commit/aa3b318fe9aa5dce8a3d2b92f00a1f4f3b9eb029))
+
 ## [1.35.0](https://github.com/Shir0o/bnpb/compare/v1.34.0...v1.35.0) (2026-12-26)
 
 
