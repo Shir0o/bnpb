@@ -433,6 +433,38 @@ void main() {
       await tester.tap(locationTile.first);
       await checkpoint('home location expanded');
 
+      final sarahName = find.descendant(
+        of: find.byType(PeopleCard),
+        matching: find.text('Sarah Jenkins'),
+      );
+      expect(sarahName, findsOneWidget);
+      final sarahNameSize = tester.getSize(sarahName);
+      expect(
+        sarahNameSize.width,
+        greaterThanOrEqualTo(120),
+        reason: 'Sarah Jenkins must not collapse into a narrow vertical column '
+            'in $name (size: $sarahNameSize)',
+      );
+      expect(
+        sarahNameSize.height,
+        lessThanOrEqualTo(80),
+        reason: 'Sarah Jenkins must stay compact within two lines in $name '
+            '(size: $sarahNameSize)',
+      );
+
+      final firstNamePill = find.descendant(
+        of: find.byType(PeopleCard),
+        matching: find.text('First'),
+      );
+      expect(firstNamePill, findsOneWidget);
+      final firstNamePillRect = tester.getRect(firstNamePill);
+      expect(
+        firstNamePillRect.left >= 0 && firstNamePillRect.right <= size.width,
+        isTrue,
+        reason: 'First stage pill must stay within viewport bounds in $name '
+            '(rect: $firstNamePillRect, width: ${size.width})',
+      );
+
       final sarahCard = find.descendant(
         of: find.byType(PeopleCard),
         matching: find.text('Sarah Jenkins'),
