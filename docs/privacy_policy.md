@@ -1,6 +1,6 @@
 # BNPB Privacy Policy & Personal Usage Guidelines
 
-**Last updated:** December 2026
+Effective date: December 27, 2026
 
 ## Overview
 BNPB is designed with a "local-first" philosophy. Your contact insights, 
@@ -186,10 +186,22 @@ involve an external model.
   reminders immediately; the records remain only as soft-delete tombstones
   for sync until “Securely purge all data” removes them.
 
+## Do Not Track & Global Privacy Control
+BNPB does not track you across websites or apps, and we do not sell or share
+personal information.
+- Our website is a static page with no cookies, analytics, or tracking scripts,
+  and the app includes no analytics or tracking SDKs.
+- Because there is no tracking, sale, or sharing to opt out of, the website and
+  app do not change behavior when they receive a Do Not Track (DNT) browser
+  signal or a Global Privacy Control signal (the `Sec-GPC: 1` request header or
+  `navigator.globalPrivacyControl`).
+
 ## Your privacy rights & contact
 - BNPB is a personal, local-first tool. We do not operate a server that holds
   your data, and we do not sell personal information or share it for
   cross-context behavioral advertising.
+- BNPB is operated by Tony Wang (@Shir0o). Privacy requests and questions can
+  be raised at https://github.com/Shir0o/bnpb/issues.
 - You can access, correct, export, or delete your data directly in the app.
   Deleting a contact hides it and its history immediately; “Securely purge all
   data” removes the local database, backups, keys, and local sync files.
@@ -213,3 +225,9 @@ involve an external model.
 ## Questions & changes
 BNPB is a personal tool. Please report any security concerns or policy gaps at
 https://github.com/Shir0o/bnpb/issues.
+
+We will announce material changes to this policy in the release notes for the
+app version that carries them, update the effective date above, and publish the
+revised policy in the app and on this website. Continued use after the
+effective date means acceptance; if you do not agree, stop using BNPB and use
+“Securely purge all data” to delete your local data.
