@@ -152,16 +152,19 @@ class SecurityService {
       await dir.create(recursive: true);
     }
     final file = File(p.join(dir.path, '.db_key'));
-    await file.writeAsString(key);
+    await file.create();
     await _restrictFilePermissions(file);
+    await file.writeAsString(key);
   }
 
   Future<void> _restrictFilePermissions(File file) async {
     if (Platform.isWindows) return;
-    try {
-      await Process.run('chmod', ['600', file.path]);
-    } catch (_) {
-      // Best-effort: some platforms cannot spawn chmod.
+    final result = await Process.run('chmod', ['600', file.path]);
+    if (result.exitCode != 0) {
+      throw StateError(
+        'Failed to restrict permissions on ${p.basename(file.path)} '
+        '(chmod exited with ${result.exitCode})',
+      );
     }
   }
 
