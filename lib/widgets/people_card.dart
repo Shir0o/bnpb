@@ -156,55 +156,75 @@ class PeopleCard extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(48, 10, 16, 10),
-        child: Row(
-          children: [
-            ContactAvatar(contact: contact, radius: 18),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    displayName,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                  if (highlightLabel != null && highlightText != null)
-                    Text(
-                      '$highlightLabel • $highlightText',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            trailing ??
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colorScheme.surfaceTint,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    contact.resolvedStage.shortLabel,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: colorScheme.secondaryText,
-                    ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = constraints.maxWidth < 310;
+          final stackStagePill = trailing == null &&
+              (isNarrow || MediaQuery.textScalerOf(context).scale(14) > 17.5);
+          final stagePill = _buildStagePill(theme, colorScheme);
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(isNarrow ? 16 : 48, 10, 16, 10),
+            child: Row(
+              crossAxisAlignment: stackStagePill
+                  ? CrossAxisAlignment.start
+                  : CrossAxisAlignment.center,
+              children: [
+                ContactAvatar(contact: contact, radius: 18),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        displayName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.onSurface,
+                        ),
+                      ),
+                      if (highlightLabel != null && highlightText != null)
+                        Text(
+                          '$highlightLabel • $highlightText',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      if (stackStagePill) ...[
+                        const SizedBox(height: 6),
+                        stagePill,
+                      ],
+                    ],
                   ),
                 ),
-          ],
+                if (!stackStagePill) ...[
+                  const SizedBox(width: 12),
+                  trailing ?? stagePill,
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildStagePill(ThemeData theme, ColorScheme colorScheme) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceTint,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        contact.resolvedStage.shortLabel,
+        style: theme.textTheme.labelSmall?.copyWith(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: colorScheme.secondaryText,
         ),
       ),
     );
