@@ -61,19 +61,23 @@ android {
 
             // Restrict shipped APK to the ABIs end-users actually need.
             // Scoped to `release` so debug builds keep x86_64 for emulator dev.
-            ndk {
-                abiFilters 'arm64-v8a', 'armeabi-v7a'
-            }
+            // The core check runs a release build on an x86_64 emulator and
+            // sets `emulatorCheck` to keep those libraries.
+            if (!project.hasProperty('emulatorCheck')) {
+                ndk {
+                    abiFilters 'arm64-v8a', 'armeabi-v7a'
+                }
 
-            // `ndk.abiFilters` does NOT reach AAR-bundled JNI libs in current
-            // AGP. Explicit `packaging` excludes are the only reliable lever.
-            // Scoped to release so debug emulators keep x86_64 for dev.
-            packaging {
-                jniLibs {
-                    excludes += [
-                        'lib/x86_64/**',
-                        'lib/x86/**',
-                    ]
+                // `ndk.abiFilters` does NOT reach AAR-bundled JNI libs in current
+                // AGP. Explicit `packaging` excludes are the only reliable lever.
+                // Scoped to release so debug emulators keep x86_64 for dev.
+                packaging {
+                    jniLibs {
+                        excludes += [
+                            'lib/x86_64/**',
+                            'lib/x86/**',
+                        ]
+                    }
                 }
             }
         }
