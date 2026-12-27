@@ -1,0 +1,32 @@
+# Set a passcode, restart, and unlock with it.
+appId: com.bnpb.app
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Skip"
+    timeout: 60000
+- tapOn: "Skip"
+- tapOn: "Settings.*Tab.*"
+- scrollUntilVisible:
+    element: "Enable passcode"
+    direction: DOWN
+- tapOn: "Enable passcode"
+- tapOn: ".*digits"
+- inputText: "246810"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Change passcode"
+    timeout: 20000
+
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Enter your passcode"
+    timeout: 60000
+- tapOn: "Passcode"
+- inputText: "246810"
+- tapOn: "Unlock"
+- extendedWaitUntil:
+    visible: "Contacts.*"
+    timeout: 30000
