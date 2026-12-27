@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.35.2](https://github.com/Shir0o/bnpb/compare/v1.35.1...v1.35.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **ui:** prevent compact contact row collapse on narrow screens ([#478](https://github.com/Shir0o/bnpb/issues/478)) ([d4d2984](https://github.com/Shir0o/bnpb/commit/d4d29840475b4deaf47ba837b6c4ca6bd6a91064))
+
 ## [1.35.1](https://github.com/Shir0o/bnpb/compare/v1.35.0...v1.35.1) (2026-12-27)
 
 
