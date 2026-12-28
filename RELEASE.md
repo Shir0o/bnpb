@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.35.4](https://github.com/Shir0o/bnpb/compare/v1.35.3...v1.35.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* **privacy:** correct deviceId disclosure and freeze release gems (closes [#483](https://github.com/Shir0o/bnpb/issues/483)) ([#485](https://github.com/Shir0o/bnpb/issues/485)) ([d0eeea7](https://github.com/Shir0o/bnpb/commit/d0eeea7bda72df44f641226592181f2a188b0f01))
+
 ## [1.35.3](https://github.com/Shir0o/bnpb/compare/v1.35.2...v1.35.3) (2026-12-28)
 
 
