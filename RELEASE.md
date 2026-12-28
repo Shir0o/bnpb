@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.35.3](https://github.com/Shir0o/bnpb/compare/v1.35.2...v1.35.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **privacy:** harden logs, MCP delete, plists, and pin Maestro ([#482](https://github.com/Shir0o/bnpb/issues/482)) ([ac682a6](https://github.com/Shir0o/bnpb/commit/ac682a6429ff7a11d550efef59d4553c7c9ce6fe))
+
 ## [1.35.2](https://github.com/Shir0o/bnpb/compare/v1.35.1...v1.35.2) (2026-12-27)
 
 
