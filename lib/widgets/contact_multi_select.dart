@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../main.dart';
@@ -138,7 +139,9 @@ class _ContactMultiSelectState extends State<ContactMultiSelect> {
       });
       CrispToast.show(context, '${contact.displayName} added to contacts');
     } catch (e) {
-      debugPrint('Error adding contact from picker: $e');
+      if (kDebugMode) {
+        debugPrint('Error adding contact from picker: ${e.runtimeType}');
+      }
       if (mounted) CrispToast.show(context, 'Could not add the contact');
     } finally {
       if (mounted) setState(() => _isAdding = false);

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
@@ -129,7 +130,9 @@ class _QuickCreateContactDialogState extends State<QuickCreateContactDialog> {
         Navigator.of(context).pop(contact);
       }
     } catch (e) {
-      debugPrint('Error creating contact in quick dialog: $e');
+      if (kDebugMode) {
+        debugPrint('Error creating contact in quick dialog: ${e.runtimeType}');
+      }
       if (mounted) {
         setState(() => _isSaving = false);
         CrispToast.show(context, 'Failed to create contact');

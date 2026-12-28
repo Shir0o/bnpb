@@ -22,6 +22,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock your encrypted contacts and prayer notes with biometrics.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSMainNibFile</key>
@@ -31,7 +33,7 @@
 	<key>SUFeedURL</key>
 	<string>https://github.com/Shir0o/bnpb/releases/latest/download/appcast.xml</string>
 	<key>SUEnableAutomaticChecks</key>
-	<true/>
+	<false/>
 	<key>SUPublicEDKey</key>
 	<string>zPsQl81HgJvD4dH/Rs1lzGgyaGf9FvP4C0MgDAhK1r8=</string>
 	<key>GIDClientID</key>

@@ -4,6 +4,8 @@ import '../../db/daos/candidate_interaction_dao.dart';
 import '../../db/db_helper.dart';
 import '../../models/candidate_interaction.dart';
 import '../../models/contact.dart';
+import '../contact_service.dart';
+import '../reminder_coordinator.dart';
 import 'mcp_queue_tools.dart';
 
 /// DB-backed [McpQueueStore]. The app owns the SQLCipher database; this store
@@ -159,6 +161,12 @@ class DbMcpQueueStore implements McpQueueStore {
       return {'ok': false, 'error': 'Unknown contact id: $id'};
     }
     await _dbHelper.contactDao.deleteContact(id);
+    try {
+      await ReminderCoordinator().cancelAllForContact(id);
+    } catch (_) {
+      // Code in this folder never logs; see mcp_no_leak_test.dart.
+    }
+    ContactService().notifyContactsChanged();
     return {'ok': true, 'id': id};
   }
 

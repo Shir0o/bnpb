@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../main.dart' show CrispColorScheme;
@@ -176,7 +177,9 @@ class _HomePageState extends State<HomePage>
         CrispToast.show(context, 'Repaired $fixed imported interactions');
       }
     } catch (e) {
-      debugPrint('Time tracking title backfill skipped: $e');
+      if (kDebugMode) {
+        debugPrint('Time tracking title backfill skipped: ${e.runtimeType}');
+      }
     }
   }
 

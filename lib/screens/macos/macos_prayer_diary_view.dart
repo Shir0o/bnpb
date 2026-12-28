@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -449,7 +450,9 @@ class _MacOSPrayerDiaryViewState extends State<MacOSPrayerDiaryView> {
         }
       });
     } catch (e) {
-      debugPrint('Error updating prayer request: $e');
+      if (kDebugMode) {
+        debugPrint('Error updating prayer request: ${e.runtimeType}');
+      }
       if (mounted) CrispToast.show(context, 'Failed to update request: $e');
     }
   }
