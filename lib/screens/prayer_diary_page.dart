@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../db/db_helper.dart';
@@ -238,7 +239,11 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
       await _loadRequests();
     } catch (error) {
       if (!mounted) return;
-      debugPrint('Failed to update prayer request $id: $error');
+      if (kDebugMode) {
+        debugPrint(
+          'Failed to update prayer request $id: ${error.runtimeType}',
+        );
+      }
       CrispToast.show(
         context,
         'Could not update this prayer. Please try again.',

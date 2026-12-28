@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:bnpb/main.dart';
@@ -892,7 +893,9 @@ class _NewContactFormState extends State<_NewContactForm> {
       );
       if (mounted) widget.onCreated(contact);
     } catch (e) {
-      debugPrint('Error adding contact from review sheet: $e');
+      if (kDebugMode) {
+        debugPrint('Error adding contact from review sheet: ${e.runtimeType}');
+      }
       if (!mounted) return;
       setState(() => _isSaving = false);
       CrispToast.show(context, 'Could not add the contact');

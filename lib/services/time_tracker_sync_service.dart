@@ -257,7 +257,9 @@ class TimeTrackerSyncService extends ChangeNotifier {
       await _reloadQueue();
       notifyListeners();
     } catch (e) {
-      debugPrint('Error replacing staging queue: $e');
+      if (kDebugMode) {
+        debugPrint('Error replacing staging queue: ${e.runtimeType}');
+      }
     }
   }
 
