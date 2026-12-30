@@ -17,6 +17,7 @@ import 'package:bnpb/models/interaction.dart';
 import 'package:bnpb/models/notification_preference.dart';
 import 'package:bnpb/models/prayer_request.dart';
 import 'package:bnpb/models/relationship.dart';
+import 'package:bnpb/screens/add_contact_page.dart';
 import 'package:bnpb/screens/analytics_page.dart';
 import 'package:bnpb/screens/contact_details_page.dart';
 import 'package:bnpb/screens/home_page.dart';
@@ -650,6 +651,30 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Add contact'));
       await checkpoint('add contact page');
+
+      final saveText = find.descendant(
+        of: find.byType(AddContactPage),
+        matching: find.text('Save'),
+      );
+      expect(saveText, findsOneWidget);
+      final saveTextWidget = tester.widget<Text>(saveText);
+      final saveColorScheme = Theme.of(tester.element(saveText)).colorScheme;
+      expect(
+        saveTextWidget.style?.color,
+        saveColorScheme.onPrimary,
+        reason: 'Save button text must use colorScheme.onPrimary in $name',
+      );
+      final saveMaterialAncestors = find
+          .ancestor(of: saveText, matching: find.byType(Material))
+          .evaluate()
+          .map((element) => element.widget as Material)
+          .where((material) => material.color == saveColorScheme.primary);
+      expect(
+        saveMaterialAncestors,
+        isNotEmpty,
+        reason:
+            'Save button must be painted by a Material using colorScheme.primary in $name',
+      );
 
       await tester.tap(find.text('Save'));
       await checkpoint('add contact validation');
