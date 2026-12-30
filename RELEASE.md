@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.35.5](https://github.com/Shir0o/bnpb/compare/v1.35.4...v1.35.5) (2026-12-30)
+
+
+### Bug Fixes
+
+* **ui:** close up the empty space on the Prayer diary ([#489](https://github.com/Shir0o/bnpb/issues/489)) ([69acc52](https://github.com/Shir0o/bnpb/commit/69acc5239b4e55e70cb189b1c0caa7d7d6ab0672))
+
 ## [1.35.4](https://github.com/Shir0o/bnpb/compare/v1.35.3...v1.35.4) (2026-12-28)
 
 
