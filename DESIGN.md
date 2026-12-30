@@ -175,7 +175,9 @@ BNPB adapts gracefully between an expansive multi-column desktop workstation and
   - *Settings*: 236px secondary category sub-navigation paired with structured card panels.
 
 ### Mobile Layout Model (Android / iOS)
-- **Navigation Bar**: Standard bottom navigation bar with 5 primary destinations (Home, Pray, Diary, Insights, Settings), tinted active indicators, and 0dp elevation.
+- **Navigation Bar**: Standard bottom navigation bar with 5 primary destinations (Home, Pray, Diary, Insights, Settings), tinted active indicators, 64dp tall above the gesture bar inset, and 0dp elevation.
+- **Page Header**: Large title 8dp below the status bar inset (`CrispPageHeader`), shared by every tab.
+- **Prayer Diary Rows**: Status and date, then the request, then the person and prayer record beside a compact Pray button and the more menu. 12px vertical padding, hairlines between rows.
 - **Sheet Architecture**: Modal bottom sheets with 26px top corner radius for interaction logging and contact creation.
 
 ### Spacing Scale

@@ -139,12 +139,12 @@ void main() {
 
     await tester.tap(find.text('Pray'));
     await tester.pumpAndSettle();
-    expect(find.text('Prayed today · Undo'), findsOneWidget);
+    expect(find.text('Undo'), findsOneWidget);
     expect(find.text('Prayed 1× · today'), findsOneWidget);
     expect(db.dao.prayed[1], hasLength(1));
     expect(find.text('Prayer request details'), findsNothing);
 
-    await tester.tap(find.text('Prayed today · Undo'));
+    await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect(find.text('Not prayed for yet'), findsOneWidget);
   });

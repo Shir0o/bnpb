@@ -25,7 +25,8 @@ class CrispPageHeader extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+      // The status bar inset above already separates the title from the top.
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
       child: Row(
         children: [
           if (leading != null) leading!,

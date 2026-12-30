@@ -208,6 +208,8 @@ ThemeData buildAppTheme(Brightness brightness, double baseFontSize) {
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: colorScheme.navBg,
+      // The default 80 leaves a blank strip above the gesture bar.
+      height: 64,
       elevation: 0,
       surfaceTintColor: Colors.transparent,
       indicatorColor: colorScheme.greenTint,

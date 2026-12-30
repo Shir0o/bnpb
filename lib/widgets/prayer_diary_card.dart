@@ -4,8 +4,9 @@ import 'package:intl/intl.dart';
 import '../main.dart'; // To access CrispColorScheme extension on ColorScheme
 import '../models/prayer_request.dart';
 
-/// One request in the prayer diary: who it is for, the request, its prayer
-/// record, and either the quick actions (pending) or its outcome (closed).
+/// One request in the prayer diary: its status, the request, then who it is
+/// for and its prayer record beside the quick actions (pending) or above its
+/// outcome (closed).
 ///
 /// Answering or archiving first expands an inline, optional comment field;
 /// the status change is only sent once the user confirms it.
@@ -99,29 +100,71 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
 
     return Material(
       type: MaterialType.transparency,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildHeader(colorScheme),
-            const SizedBox(height: 10),
-            _buildRecord(colorScheme),
-            if (!isPending) ...[
-              const SizedBox(height: 10),
-              _buildOutcome(colorScheme),
-            ],
-            if (isPending && _composing != null) ...[
-              const SizedBox(height: 10),
-              _buildComposer(colorScheme),
-            ],
-            if (isPending && _composing == null) ...[
-              const SizedBox(height: 10),
-              _buildActions(colorScheme),
-            ],
-          ],
-        ),
-      ),
+      child: isPending && _composing == null
+          // The 48px action targets already pad the bottom and right edges.
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 4, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: _buildHeader(colorScheme),
+                  ),
+                  const SizedBox(height: 4),
+                  _buildInfoAndActions(colorScheme),
+                ],
+              ),
+            )
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildHeader(colorScheme),
+                  const SizedBox(height: 4),
+                  _buildInfo(colorScheme),
+                  const SizedBox(height: 10),
+                  if (isPending)
+                    _buildComposer(colorScheme)
+                  else
+                    _buildOutcome(colorScheme),
+                ],
+              ),
+            ),
+    );
+  }
+
+  /// Who the request is for, with its prayer record underneath.
+  Widget _buildInfo(ColorScheme colorScheme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildParticipants(colorScheme),
+        const SizedBox(height: 2),
+        _buildRecord(colorScheme),
+      ],
+    );
+  }
+
+  /// The info beside the actions, or above them once text is enlarged so far
+  /// that the two no longer fit side by side.
+  Widget _buildInfoAndActions(ColorScheme colorScheme) {
+    final info = _buildInfo(colorScheme);
+    final actions = _buildActions(colorScheme);
+    if (MediaQuery.textScalerOf(context).scale(13) > 24) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [info, actions],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: info),
+        const SizedBox(width: 8),
+        actions,
+      ],
     );
   }
 
@@ -149,44 +192,47 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
     final requested = 'Requested ${_formatDay(request.requestedAt)}';
     final meta = category.isEmpty ? requested : '$category · $requested';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(
-                color: pillBg,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                pillLabel,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: pillFg,
+    // Status, date and request open the details as one 48px-tall target.
+    return InkWell(
+      onTap: widget.onOpen,
+      borderRadius: BorderRadius.circular(6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: pillBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  pillLabel,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.25,
+                    fontWeight: FontWeight.w700,
+                    color: pillFg,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                meta,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: colorScheme.secondaryText,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  meta,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.25,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.secondaryText,
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        InkWell(
-          onTap: widget.onOpen,
-          borderRadius: BorderRadius.circular(6),
-          child: Padding(
+            ],
+          ),
+          const SizedBox(height: 4),
+          Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
             child: Text(
               request.description,
@@ -198,10 +244,8 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        _buildParticipants(colorScheme),
-      ],
+        ],
+      ),
     );
   }
 
@@ -247,10 +291,11 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
         Expanded(
           child: Text(
             widget.names,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 13,
+              height: 1.25,
               fontWeight: FontWeight.w600,
               color: colorScheme.secondaryText,
             ),
@@ -281,6 +326,7 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
             record,
             style: TextStyle(
               fontSize: 12,
+              height: 1.25,
               fontWeight: FontWeight.w700,
               color: colorScheme.secondaryText,
             ),
@@ -341,10 +387,7 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
                   foregroundColor: colorScheme.primary,
                   minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  textStyle: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  textStyle: _buttonTextStyle(12),
                 ),
                 child: const Text('Reopen'),
               ),
@@ -435,35 +478,30 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
   Widget _buildActions(ColorScheme colorScheme) {
     final prayed = _prayedToday;
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(
-          child: Semantics(
-            label: prayed
-                ? 'Prayed today. Tap to undo.'
-                : 'Pray for this request.',
-            toggled: prayed,
-            button: true,
-            child: ExcludeSemantics(
-              child: OutlinedButton.icon(
-                onPressed: widget.onTogglePrayed,
-                icon: Icon(
-                  prayed ? Icons.check : Icons.self_improvement,
-                  size: 16,
-                ),
-                label: Text(prayed ? 'Prayed today · Undo' : 'Pray'),
-                style: _buttonStyle(
-                  colorScheme,
-                  bg: prayed ? colorScheme.primary : colorScheme.greenTint,
-                  fg: prayed ? colorScheme.onPrimary : colorScheme.primary,
-                  border: prayed
-                      ? colorScheme.primary
-                      : colorScheme.primary.withValues(alpha: 0.2),
-                ),
+        Semantics(
+          label:
+              prayed ? 'Prayed today. Tap to undo.' : 'Pray for this request.',
+          toggled: prayed,
+          button: true,
+          child: ExcludeSemantics(
+            child: OutlinedButton.icon(
+              onPressed: widget.onTogglePrayed,
+              // The record beside the button already reads "today".
+              icon: prayed ? const Icon(Icons.check, size: 16) : null,
+              label: Text(prayed ? 'Undo' : 'Pray'),
+              style: _buttonStyle(
+                colorScheme,
+                bg: prayed ? colorScheme.primary : colorScheme.greenTint,
+                fg: prayed ? colorScheme.onPrimary : colorScheme.primary,
+                border: prayed
+                    ? colorScheme.primary
+                    : colorScheme.primary.withValues(alpha: 0.2),
               ),
             ),
           ),
         ),
-        const SizedBox(width: 6),
         PopupMenuButton<PrayerRequestStatus>(
           tooltip: 'More prayer actions',
           icon: Icon(Icons.more_horiz, color: colorScheme.iconColor),
@@ -496,9 +534,17 @@ class _PrayerDiaryCardState extends State<PrayerDiaryCard> {
       padding: const EdgeInsets.symmetric(horizontal: 14),
       side: BorderSide(color: border),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-      textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+      textStyle: _buttonTextStyle(12.5),
     );
   }
+
+  /// A button's text style replaces the theme's, so one without a font family
+  /// falls back to the platform font. Starting from the theme keeps the app's.
+  TextStyle? _buttonTextStyle(double fontSize) =>
+      Theme.of(context).textTheme.labelLarge?.copyWith(
+            fontSize: fontSize,
+            fontWeight: FontWeight.w700,
+          );
 
   DateTime get _today => widget.now ?? DateTime.now();
 

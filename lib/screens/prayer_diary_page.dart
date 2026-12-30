@@ -303,7 +303,7 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
       width: double.infinity,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
         child: Row(
           children: [
             for (final (label, status) in _tabs) ...[
@@ -406,6 +406,8 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         children: const [
+          _PrayerDiaryCardSkeleton(),
+          SizedBox(height: 10),
           _PrayerDiaryCardSkeleton(),
           SizedBox(height: 10),
           _PrayerDiaryCardSkeleton(),
@@ -567,49 +569,40 @@ class _PrayerDiaryCardSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
       decoration: BoxDecoration(
         color: colorScheme.surface,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: colorScheme.cardBorder),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
-            children: [
-              SkeletonBox(width: 38, height: 38, shape: BoxShape.circle),
-              SizedBox(width: 12),
-              Expanded(child: SkeletonBox(width: 128, height: 14)),
-              SizedBox(width: 8),
-              SkeletonBox(width: 54, height: 20),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const SkeletonBox(width: double.infinity, height: 13),
-          const SizedBox(height: 6),
-          const SkeletonBox(width: 220, height: 13),
-          const SizedBox(height: 10),
-          const SkeletonBox(width: 112, height: 10),
-          const SizedBox(height: 12),
-          const SkeletonBox(
-            width: double.infinity,
-            height: 36,
-            borderRadius: BorderRadius.all(Radius.circular(10)),
-          ),
-          const SizedBox(height: 12),
           Row(
             children: [
-              const Expanded(
-                child: SkeletonBox(
-                  height: 42,
-                  borderRadius: BorderRadius.all(Radius.circular(11)),
+              SkeletonBox(width: 58, height: 22),
+              SizedBox(width: 8),
+              SkeletonBox(width: 96, height: 12),
+            ],
+          ),
+          SizedBox(height: 10),
+          SkeletonBox(width: 220, height: 15),
+          SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SkeletonBox(width: 128, height: 13),
+                    SizedBox(height: 8),
+                    SkeletonBox(width: 112, height: 10),
+                  ],
                 ),
               ),
-              const SizedBox(width: 6),
-              const SkeletonBox(
-                width: 42,
-                height: 42,
+              SkeletonBox(
+                width: 64,
+                height: 44,
                 borderRadius: BorderRadius.all(Radius.circular(11)),
               ),
             ],
