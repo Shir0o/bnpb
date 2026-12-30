@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.35.6](https://github.com/Shir0o/bnpb/compare/v1.35.5...v1.35.6) (2026-12-30)
+
+
+### Bug Fixes
+
+* **ui:** fix dark-mode Save button contrast on Add Contact page ([#491](https://github.com/Shir0o/bnpb/issues/491)) ([a674902](https://github.com/Shir0o/bnpb/commit/a6749025e457fab2a148883a829ac95fae160abc))
+
 ## [1.35.5](https://github.com/Shir0o/bnpb/compare/v1.35.4...v1.35.5) (2026-12-30)
 
 
