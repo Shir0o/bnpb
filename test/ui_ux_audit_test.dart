@@ -26,6 +26,7 @@ import 'package:bnpb/services/google_drive_service.dart';
 import 'package:bnpb/services/reminder_service.dart';
 import 'package:bnpb/services/security_service.dart';
 import 'package:bnpb/services/contact_service.dart';
+import 'package:bnpb/widgets/crisp_page_header.dart';
 import 'package:bnpb/widgets/export_options_sheet.dart';
 import 'package:bnpb/widgets/log_interaction_sheet.dart';
 import 'package:bnpb/widgets/people_card.dart';
@@ -260,6 +261,7 @@ void main() {
     required Brightness brightness,
     required double textScale,
     required Size size,
+    EdgeInsets padding = EdgeInsets.zero,
   }) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -270,6 +272,8 @@ void main() {
       home: MediaQuery(
         data: MediaQueryData(
           size: size,
+          padding: padding,
+          viewPadding: padding,
           textScaler: TextScaler.linear(textScale),
           platformBrightness: brightness,
         ),
@@ -743,4 +747,70 @@ void main() {
       );
     },
   );
+
+  // A tall status bar (camera cutout) and the gesture bar are applied once,
+  // on every tab, with nothing blank added beyond the header's own padding.
+  for (final textScale in [1.0, 1.6]) {
+    testWidgets('every tab clears the system bars without a gap @ $textScale', (
+      WidgetTester tester,
+    ) async {
+      // Wide enough that the test font's square glyphs keep each nav label on
+      // one line, as the real font does on a phone.
+      const size = Size(560, 918);
+      const insets = EdgeInsets.only(top: 64, bottom: 37);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        createTestWidget(
+          brightness: Brightness.dark,
+          textScale: textScale,
+          size: size,
+          padding: insets,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final tabs = {
+        Icons.home_outlined: 'Contacts',
+        Icons.people_outline_rounded: 'Prayer list',
+        Icons.menu_book_outlined: 'Prayer diary',
+        Icons.insights_outlined: 'Insights',
+        Icons.settings_outlined: 'Settings',
+      };
+      for (final MapEntry(key: icon, value: title) in tabs.entries) {
+        final bar = find.byType(NavigationBar);
+        await tester.tap(
+          find.descendant(of: bar, matching: find.byIcon(icon)),
+        );
+        await tester.pumpAndSettle();
+
+        final titleRect = tester.getRect(
+          find.descendant(
+            of: find.byType(CrispPageHeader),
+            matching: find.text(title),
+          ),
+        );
+        expect(
+          titleRect.top - insets.top,
+          inInclusiveRange(0, 16),
+          reason: '$title below the status bar',
+        );
+
+        final barRect = tester.getRect(bar);
+        expect(barRect.bottom, size.height);
+        expect(barRect.height, 64 + insets.bottom, reason: title);
+        final labels = find.descendant(of: bar, matching: find.byType(Text));
+        for (final label in labels.evaluate()) {
+          final rect = tester.getRect(find.byWidget(label.widget));
+          expect(
+            rect.bottom,
+            lessThanOrEqualTo(size.height - insets.bottom),
+            reason: 'nav label above the gesture bar on $title',
+          );
+        }
+      }
+    });
+  }
 }

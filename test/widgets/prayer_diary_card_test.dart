@@ -33,10 +33,19 @@ Future<_Calls> _pump(
   WidgetTester tester,
   PrayerRequest request, {
   List<DateTime> prayed = const [],
+  double textScale = 1,
+  ThemeData? theme,
 }) async {
   final calls = _Calls();
   await tester.pumpWidget(
     MaterialApp(
+      theme: theme,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          textScaler: TextScaler.linear(textScale),
+        ),
+        child: child!,
+      ),
       home: Scaffold(
         body: SingleChildScrollView(
           child: PrayerDiaryCard(
@@ -83,7 +92,7 @@ void main() {
       prayed: [DateTime(2026, 10, 28), DateTime(2026, 11, 1), _now],
     );
 
-    expect(find.text('Prayed today · Undo'), findsOneWidget);
+    expect(find.text('Undo'), findsOneWidget);
     expect(find.text('Prayed 3× · today'), findsOneWidget);
     expect(find.text('Oct 28 · Nov 1 · Nov 3'), findsNothing);
   });
@@ -193,5 +202,89 @@ void main() {
 
     expect(find.text('Archived Oct 20'), findsOneWidget);
     expect(find.text('Add a note'), findsOneWidget);
+  });
+
+  testWidgets('the person and record sit beside the Pray button', (
+    tester,
+  ) async {
+    await _pump(tester, _request(), prayed: [DateTime(2026, 10, 31)]);
+
+    final pray = tester.getRect(find.byType(OutlinedButton));
+    for (final text in ['Grace Liu', 'Prayed 1× · last Oct 31']) {
+      final rect = tester.getRect(find.text(text));
+      expect(rect.right, lessThanOrEqualTo(pray.left), reason: text);
+      expect(
+        rect.center.dy,
+        inInclusiveRange(pray.top, pray.bottom),
+        reason: text,
+      );
+    }
+  });
+
+  for (final prayedToday in [false, true]) {
+    for (final scale in [1.0, 1.5, 2.0, 3.0]) {
+      testWidgets(
+          'a 360px phone at ${scale}x text keeps every detail and 48px targets '
+          '(prayed today: $prayedToday)', (tester) async {
+        tester.view.physicalSize = const Size(360, 1600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        await _pump(
+          tester,
+          _request(),
+          prayed: [DateTime(2026, 10, 31), if (prayedToday) _now],
+          textScale: scale,
+        );
+
+        expect(tester.takeException(), isNull);
+        final details = [
+          'Praying',
+          'Health · Requested Nov 1',
+          'Recovery after knee surgery',
+          'Grace Liu',
+          prayedToday ? 'Prayed 2× · today' : 'Prayed 1× · last Oct 31',
+          prayedToday ? 'Undo' : 'Pray',
+        ];
+        for (final text in details) {
+          expect(find.text(text), findsOneWidget);
+          final rect = tester.getRect(find.text(text));
+          expect(rect.left, greaterThanOrEqualTo(0), reason: text);
+          expect(rect.right, lessThanOrEqualTo(360), reason: text);
+        }
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      });
+    }
+  }
+
+  testWidgets('the card buttons use the app font, not the platform one', (
+    tester,
+  ) async {
+    const family = 'AppFont';
+    final theme = ThemeData(
+      textTheme: const TextTheme(labelLarge: TextStyle(fontFamily: family)),
+    );
+
+    String? familyOf(String label) => tester
+        .widget<RichText>(
+          find.descendant(
+            of: find.text(label),
+            matching: find.byType(RichText),
+          ),
+        )
+        .text
+        .style!
+        .fontFamily;
+
+    await _pump(tester, _request(), theme: theme);
+    expect(familyOf('Pray'), family);
+
+    await _pump(
+      tester,
+      _request(status: PrayerRequestStatus.answered),
+      theme: theme,
+    );
+    await tester.pumpAndSettle();
+    expect(familyOf('Reopen'), family);
   });
 }
