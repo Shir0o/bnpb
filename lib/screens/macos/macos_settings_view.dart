@@ -29,6 +29,7 @@ import '../../services/security_service.dart';
 import '../../services/sync_coordinator.dart';
 import '../../services/sync_encryption.dart';
 import '../../services/sync_service.dart';
+import '../../services/temp_artifact_cleanup.dart';
 import '../../services/mcp/local_mcp_coordinator.dart';
 import '../../widgets/macos_mcp_settings_pane.dart';
 import '../../widgets/crisp_switch.dart';
@@ -1037,6 +1038,14 @@ class _MacOSSettingsViewState extends State<MacOSSettingsView> {
     final path = pickedFile.path;
     if (path == null) return;
 
+    try {
+      await _importPickedFile(path);
+    } finally {
+      await TempArtifactCleanup.deletePickedFileIfCached(path);
+    }
+  }
+
+  Future<void> _importPickedFile(String path) async {
     final file = File(path);
     if (!await file.exists()) return;
 

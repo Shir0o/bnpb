@@ -27,6 +27,7 @@ import '../widgets/people_card.dart';
 import '../services/import_duplicate_detector.dart';
 import '../services/import_service.dart';
 import '../services/backup_service.dart';
+import '../services/temp_artifact_cleanup.dart';
 import 'contact_details_page.dart';
 import 'import_duplicate_review_page.dart';
 import 'add_contact_page.dart';
@@ -683,6 +684,7 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _importLegacyJson() async {
+    String? pickedPath;
     try {
       final file = await FilePicker.pickFile(
         type: FileType.custom,
@@ -701,6 +703,7 @@ class _HomePageState extends State<HomePage>
         CrispToast.show(context, 'Invalid file.');
         return;
       }
+      pickedPath = filePath;
 
       if (!mounted) return;
       final confirmed = await showDialog<bool>(
@@ -748,6 +751,10 @@ class _HomePageState extends State<HomePage>
         context,
         'Failed to restore contacts: ${e.runtimeType}',
       );
+    } finally {
+      if (pickedPath != null) {
+        await TempArtifactCleanup.deletePickedFileIfCached(pickedPath);
+      }
     }
   }
 
