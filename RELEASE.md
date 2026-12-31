@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.35.7](https://github.com/Shir0o/bnpb/compare/v1.35.6...v1.35.7) (2026-12-31)
+
+
+### Bug Fixes
+
+* **privacy:** clean up share_plus and file_picker temp copies ([#493](https://github.com/Shir0o/bnpb/issues/493)) ([4eeee6c](https://github.com/Shir0o/bnpb/commit/4eeee6c58bc353471b54f2641a1cfe2e88991357))
+
 ## [1.35.6](https://github.com/Shir0o/bnpb/compare/v1.35.5...v1.35.6) (2026-12-30)
 
 
