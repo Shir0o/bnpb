@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.35.9](https://github.com/Shir0o/bnpb/compare/v1.35.8...v1.35.9) (2027-01-01)
+
+
+### Bug Fixes
+
+* **privacy:** guard debugPrint calls and drop IDs from logs ([#497](https://github.com/Shir0o/bnpb/issues/497)) ([d49c2d7](https://github.com/Shir0o/bnpb/commit/d49c2d782181e69c2081a12d2431e6a916edb96b))
+
 ## [1.35.8](https://github.com/Shir0o/bnpb/compare/v1.35.7...v1.35.8) (2027-01-01)
 
 
