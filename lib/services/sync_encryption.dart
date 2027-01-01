@@ -202,7 +202,9 @@ class SyncEncryptionService {
       } on SyncKeyFileNewerVersionException {
         newer++;
       } on SyncKeyFileException catch (e) {
-        debugPrint('Sync key file ${entry.name} is unreadable: $e');
+        if (kDebugMode) {
+          debugPrint('Sync key file is unreadable: ${e.runtimeType}');
+        }
         damaged++;
       }
     }

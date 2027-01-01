@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../db/db_helper.dart';
@@ -118,7 +119,11 @@ class _PrayerListPageState extends State<PrayerListPage> {
       if (mounted) setState(() => _prayed[contact.id] = dates);
       return dates;
     } catch (error) {
-      debugPrint('Failed to update prayed record for ${contact.id}: $error');
+      if (kDebugMode) {
+        debugPrint(
+          'Failed to update prayed record: ${error.runtimeType}',
+        );
+      }
       if (mounted) {
         CrispToast.show(
           context,
