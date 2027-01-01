@@ -2,6 +2,13 @@
 
 All notable changes to the BNPB project are documented here.
 
+## [1.35.8](https://github.com/Shir0o/bnpb/compare/v1.35.7...v1.35.8) (2027-01-01)
+
+
+### Bug Fixes
+
+* **mcp:** override ws to ^8.23.4 (alerts [#2](https://github.com/Shir0o/bnpb/issues/2), [#3](https://github.com/Shir0o/bnpb/issues/3)) ([#495](https://github.com/Shir0o/bnpb/issues/495)) ([4915c89](https://github.com/Shir0o/bnpb/commit/4915c89b2f4b381a6773d02e2fe0c8178d6f0bbb))
+
 ## [1.35.7](https://github.com/Shir0o/bnpb/compare/v1.35.6...v1.35.7) (2026-12-31)
 
 
