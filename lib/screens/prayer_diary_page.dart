@@ -194,7 +194,11 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
       });
     } catch (error) {
       if (!mounted) return;
-      debugPrint('Failed to update prayer record for $id: $error');
+      if (kDebugMode) {
+        debugPrint(
+          'Failed to update prayer record: ${error.runtimeType}',
+        );
+      }
       CrispToast.show(
         context,
         'Could not update the prayer record. Tap Pray to try again.',
@@ -241,7 +245,7 @@ class _PrayerDiaryPageState extends State<PrayerDiaryPage> {
       if (!mounted) return;
       if (kDebugMode) {
         debugPrint(
-          'Failed to update prayer request $id: ${error.runtimeType}',
+          'Failed to update prayer request: ${error.runtimeType}',
         );
       }
       CrispToast.show(

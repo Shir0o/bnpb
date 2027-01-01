@@ -518,13 +518,19 @@ class SecurityService {
       try {
         await GoogleDriveService().deleteSyncFolderFiles();
       } catch (e) {
-        debugPrint('Remote Google Drive purge failed: $e');
+        if (kDebugMode) {
+          debugPrint('Remote Google Drive purge failed: ${e.runtimeType}');
+        }
         complete = false;
       }
       try {
         await GoogleDriveService().signOut();
       } catch (e) {
-        debugPrint('Google Drive sign-out after purge failed: $e');
+        if (kDebugMode) {
+          debugPrint(
+            'Google Drive sign-out after purge failed: ${e.runtimeType}',
+          );
+        }
       }
     }
 
@@ -543,7 +549,9 @@ class SecurityService {
       try {
         listener();
       } catch (e) {
-        debugPrint('Purge listener failed: $e');
+        if (kDebugMode) {
+          debugPrint('Purge listener failed: ${e.runtimeType}');
+        }
       }
     }
 

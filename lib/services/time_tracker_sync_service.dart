@@ -116,7 +116,9 @@ class TimeTrackerSyncService extends ChangeNotifier {
       _stagingQueue = await _dao.loadQueue();
       notifyListeners();
     } catch (e) {
-      debugPrint('Error loading staged candidates: $e');
+      if (kDebugMode) {
+        debugPrint('Error loading staged candidates: ${e.runtimeType}');
+      }
     }
   }
 
@@ -311,7 +313,9 @@ class TimeTrackerSyncService extends ChangeNotifier {
     try {
       await _dao.deleteQueueRows(fingerprints);
     } catch (e) {
-      debugPrint('Error removing staged candidates: $e');
+      if (kDebugMode) {
+        debugPrint('Error removing staged candidates: ${e.runtimeType}');
+      }
     }
   }
 

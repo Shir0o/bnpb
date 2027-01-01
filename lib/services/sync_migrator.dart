@@ -359,7 +359,9 @@ class SyncMigrator {
       } on SyncMigrationAborted {
         rethrow;
       } catch (e) {
-        debugPrint('Sync migration failed for ${source.name}: $e');
+        if (kDebugMode) {
+          debugPrint('Sync migration failed: ${e.runtimeType}');
+        }
         report.errors++;
       } finally {
         onProgress?.call(++done, report.total);

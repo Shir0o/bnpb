@@ -435,7 +435,9 @@ class SyncCoordinator {
         final decoded = await _decodeDelta(bytes, name);
         final reason = decoded.skip;
         if (reason != null) {
-          debugPrint('Skipping sync file $name: ${reason.name}');
+          if (kDebugMode) {
+            debugPrint('Skipping sync file: ${reason.name}');
+          }
           skipped[name] = SyncSkippedFile(reason, fingerprint);
           continue;
         }
@@ -705,10 +707,9 @@ class SyncCoordinator {
               existingContactIds,
             );
         if (missingContactIds.isNotEmpty) {
-          debugPrint(
-            'Skipping unknown contact(s) $missingContactIds for interaction '
-            '${remote.syncId}',
-          );
+          if (kDebugMode) {
+            debugPrint('Skipping interaction with unknown contact(s)');
+          }
         }
 
         final localRow = localInteractions[remote.syncId];
@@ -883,10 +884,9 @@ class SyncCoordinator {
         final unknownContact = remote.contactId.isNotEmpty &&
             !existingContactIds.contains(remote.contactId);
         if (unknownContact) {
-          debugPrint(
-            'Skipping prayer request ${remote.syncId}: unknown contact '
-            '${remote.contactId}',
-          );
+          if (kDebugMode) {
+            debugPrint('Skipping prayer request: unknown contact');
+          }
           continue;
         }
         final interactionSyncId = remoteInteractionSyncIds[remote.syncId];
@@ -1033,10 +1033,9 @@ class SyncCoordinator {
         final syncId = remote['syncId'] as String;
         final requestId = localRequestIds[remote['prayerRequestSyncId']];
         if (requestId == null) {
-          debugPrint(
-            'Skipping prayed log $syncId: unknown prayer request '
-            '${remote['prayerRequestSyncId']}',
-          );
+          if (kDebugMode) {
+            debugPrint('Skipping prayed log: unknown prayer request');
+          }
           continue;
         }
 
@@ -1100,9 +1099,9 @@ class SyncCoordinator {
         final syncId = remote['syncId'] as String;
         final contactId = remote['contactId'] as String;
         if (!knownContacts.contains(contactId)) {
-          debugPrint(
-            'Skipping contact prayed log $syncId: unknown contact $contactId',
-          );
+          if (kDebugMode) {
+            debugPrint('Skipping contact prayed log: unknown contact');
+          }
           continue;
         }
 
@@ -1267,10 +1266,9 @@ class SyncCoordinator {
       ]);
       if (!existingContactIds.contains(remote.sourceContactId) ||
           !existingContactIds.contains(remote.targetContactId)) {
-        debugPrint(
-          'Skipping relationship ${remote.sourceContactId} -> '
-          '${remote.targetContactId}: unknown contact(s)',
-        );
+        if (kDebugMode) {
+          debugPrint('Skipping relationship: unknown contact(s)');
+        }
         continue;
       }
 
